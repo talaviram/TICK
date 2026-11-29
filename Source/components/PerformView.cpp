@@ -14,14 +14,14 @@
 #include "EditBeatView.h"
 #include "utils/SamplesPaint.h"
 
-PerformView::PerformView (TickSettings& stateToLink, TicksHolder& ticksToLink, SamplesPaint& paint)
-    : state (stateToLink), ticks (ticksToLink), samplesPaint (paint), editView (std::make_unique<EditBeatView> (state, ticks))
+PerformView::PerformView (TickSettings& stateToLink, SamplesPaint& paint)
+    : state (stateToLink), samplesPaint (paint), editView (std::make_unique<EditBeatView> (state))
 {
     using namespace juce;
 
     setInterceptsMouseClicks (false, true); // needed for top bar to work
     viewport.setScrollBarsShown (true, false);
-    viewport.setViewedComponent (&beatsView);
+    viewport.setViewedComponent (&beatsView, false);
     addAndMakeVisible (viewport);
 
     topBar.tempo.onTextChange = [this]
@@ -174,6 +174,7 @@ void PerformView::update (double currentPos, bool isPlaying)
         denominator = time.denominator;
         resized();
     }
+    editView->refreshBeatGain();
     const auto beatPosExclusive = std::max<double> (0, currentPos - 1.0);
     const auto currentBeat = floor (beatPosExclusive);
     const auto barPos = beatPosExclusive - currentBeat;
@@ -183,6 +184,7 @@ void PerformView::update (double currentPos, bool isPlaying)
         beat.isOn = num < currentBeat;
         beat.isCurrent = num == currentBeat;
         beat.relativePos = static_cast<float> (beat.isCurrent ? barPos : 0.0);
+        beat.setValue (state.getBeat (static_cast<int> (num)).gain, juce::dontSendNotification);
         beat.repaint();
         if (isPlaying && ! isEditMode && beat.isCurrent && (viewport.getViewArea().getBottom() < beat.getY() || viewport.getViewArea().getY() > beat.getY()))
         {
@@ -226,11 +228,12 @@ void PerformView::setEditMode (const bool newMode)
 PerformView::BeatView::BeatView (PerformView& parent, const int idx)
     : index (idx), owner (parent)
 {
-    setValue (owner.state.beatAssignments[idx].gain.get());
-    getValueObject().referTo (owner.state.beatAssignments[idx].gain.getPropertyAsValue());
     setTextBoxStyle (TextBoxBelow, false, 0, 0);
     setRange (0.0f, 1.0f);
     setSliderStyle (SliderStyle::RotaryHorizontalVerticalDrag);
+    setValue (owner.state.getBeat (idx).gain, juce::dontSendNotification);
+    onValueChange = [this]
+    { owner.state.setBeatGain (index, static_cast<float> (getValue())); };
 }
 
 bool PerformView::BeatView::isInterestedInFileDrag (const juce::StringArray& files)
@@ -250,12 +253,8 @@ bool PerformView::BeatView::isInterestedInFileDrag (const juce::StringArray& fil
 }
 void PerformView::BeatView::filesDropped (const juce::StringArray& files, int /*x*/, int /*y*/)
 {
-    auto possibleTick = std::unique_ptr<Tick> (owner.ticks.importAudioFile (juce::File (files[0])));
-    if (possibleTick)
-    {
-        owner.ticks.addTick (std::move (possibleTick));
-        owner.state.beatAssignments[index].tickIdx = static_cast<int> (owner.ticks.getNumOfTicks() - 1);
-    }
+    if (! files.isEmpty())
+        owner.state.importSample (juce::File (files[0]), index);
     hasDraggedItem = false;
     repaint();
 }
@@ -275,10 +274,11 @@ void PerformView::BeatView::paint (juce::Graphics& g)
 {
     jassert (index > -1);
     constexpr auto cornerSize = 3.0f;
-    auto& assignment = owner.state.beatAssignments[index];
-    const auto tickIndex = assignment.tickIdx.get();
-    const auto gain = assignment.gain.get();
-    const auto gainedColour = TickLookAndFeel::sampleColourPallete[tickIndex].withAlpha (gain);
+    const auto assignment = owner.state.getBeat (index);
+    const auto display = owner.state.getDisplay();
+    const auto tickIndex = assignment.sample;
+    const auto gain = assignment.gain;
+    const auto gainedColour = TickLookAndFeel::sampleColour (tickIndex).withAlpha (gain);
     const auto bounds = getLocalBounds().toFloat();
     g.setColour (juce::Colours::white.withAlpha (0.3f));
     g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1.0f), cornerSize, 1.0f);
@@ -299,16 +299,16 @@ void PerformView::BeatView::paint (juce::Graphics& g)
     }
     if (isEnabled() && isSelected)
     {
-        g.setColour (TickLookAndFeel::sampleColourPallete[tickIndex]);
+        g.setColour (TickLookAndFeel::sampleColour (tickIndex));
         g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1.0f), cornerSize, cornerSize);
         g.setColour (juce::Colours::white);
         g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1.0f), cornerSize, cornerSize);
     }
-    if ((owner.isEditMode || owner.state.showWaveform.get()) && (size_t) tickIndex < owner.ticks.getNumOfTicks())
-        owner.samplesPaint.drawTick (g, getLocalBounds().reduced (10), tickIndex, assignment.gain.get(), juce::Colours::white.withAlpha (isCurrent && ! owner.state.showBeatNumber.get() ? 1.0f : isSelected || owner.state.showBeatNumber.get() ? 0.7f
-                                                                                                                                                                                                                                                 : 0.3f));
+    if (owner.isEditMode || display.showWaveform)
+        owner.samplesPaint.drawTick (g, getLocalBounds().reduced (10), tickIndex, gain, juce::Colours::white.withAlpha (isCurrent && ! display.showBeatNumber ? 1.0f : isSelected || display.showBeatNumber ? 0.7f
+                                                                                                                                                                                                            : 0.3f));
 
-    if (! owner.isEditMode && owner.state.showBeatNumber.get())
+    if (! owner.isEditMode && display.showBeatNumber)
     {
         const auto curBounds = getLocalBounds();
         g.setColour (juce::Colours::white.withAlpha (isCurrent ? 1.0f : 0.1f));

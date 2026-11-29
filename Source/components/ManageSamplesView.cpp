@@ -14,8 +14,8 @@
 #include "LookAndFeel.h"
 #include "utils/UtilityFunctions.h"
 
-ManageSamplesView::ManageSamplesView (SamplesPaint& paint, TicksHolder& ticksRef)
-    : ticks (ticksRef), samplesPaint (paint)
+ManageSamplesView::ManageSamplesView (SamplesPaint& paint, TickSettings& settings)
+    : state (settings), editSection (*this), samplesPaint (paint)
 {
     using namespace juce;
 
@@ -26,11 +26,16 @@ ManageSamplesView::ManageSamplesView (SamplesPaint& paint, TicksHolder& ticksRef
     samplesPaint.addChangeListener (this);
 }
 
+ManageSamplesView::~ManageSamplesView()
+{
+    samplesPaint.removeChangeListener (this);
+}
+
 void ManageSamplesView::updateSelection (const int index)
 {
     lastSelection = index;
-    auto* tick = index >= 0 && ticks.getNumOfTicks() > 0 ? &ticks[size_t (index)] : nullptr;
-    editSection.setSelectedSample (tick);
+    editSection.setSelectedSample (state.getSample (index));
+    repaint();
 }
 
 void ManageSamplesView::invalidateSampleCells()
@@ -56,7 +61,7 @@ void ManageSamplesView::paint (juce::Graphics& g)
     p.addRoundedRectangle (0, 0, getWidth(), getHeight(), 5.0f, 5.0f, true, true, false, false);
     g.setColour (juce::Colours::black);
     g.fillPath (p);
-    samplesPaint.drawTick (g, getLocalBounds().reduced (10), lastSelection, 1.0, TickLookAndFeel::sampleColourPallete[lastSelection]);
+    samplesPaint.drawTick (g, getLocalBounds().reduced (10), lastSelection, 1.0, TickLookAndFeel::sampleColour (lastSelection));
 }
 
 void ManageSamplesView::changeListenerCallback (juce::ChangeBroadcaster*)
@@ -65,50 +70,43 @@ void ManageSamplesView::changeListenerCallback (juce::ChangeBroadcaster*)
 }
 
 /// EditSection
-ManageSamplesView::EditSection::EditSection()
+ManageSamplesView::EditSection::EditSection (ManageSamplesView& view)
+    : owner (view)
 {
     name.setFont (getLookAndFeel().getPopupMenuFont());
     name.setJustificationType (juce::Justification::centred);
     volume.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
     volume.setRange (0.1f, 2.0f);
-    volume.getValueObject().addListener (this);
+    volume.onValueChange = [this]
+    {
+        owner.state.setSampleGain (owner.lastSelection, selectedSampleId, static_cast<float> (volume.getValue()));
+        owner.repaint();
+    };
     range.setSliderStyle (juce::Slider::TwoValueHorizontal);
     range.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
-    range.getMinValueObject().addListener (this);
-    range.getMaxValueObject().addListener (this);
+    range.onValueChange = [this]
+    {
+        owner.state.setSampleRange (owner.lastSelection, selectedSampleId, range.getMinValue(), range.getMaxValue());
+        owner.repaint();
+    };
 
     addAndMakeVisible (name);
     addAndMakeVisible (volume);
     addAndMakeVisible (range);
 }
 
-void ManageSamplesView::EditSection::valueChanged (juce::Value& value)
+void ManageSamplesView::EditSection::setSelectedSample (const std::optional<TickSettings::SampleInfo>& sample)
 {
-    if (selectedTick == nullptr)
-        return;
-
-    if (value.refersToSameSourceAs (volume.getValueObject()))
-        selectedTick->setGain (value.getValue());
-    else if (value.refersToSameSourceAs (range.getMinValueObject()) || value.refersToSameSourceAs (range.getMaxValueObject()))
-        selectedTick->setRange (range.getMinValue(), range.getMaxValue());
-    getParentComponent()->repaint();
-}
-
-void ManageSamplesView::EditSection::setSelectedSample (Tick* tick)
-{
-    selectedTick = tick;
-    setVisible (selectedTick != nullptr);
-    if (getParentComponent())
-        getParentComponent()->resized();
-    if (isVisible())
+    selectedSampleId = 0;
+    setVisible (sample.has_value());
+    if (sample)
     {
-        name.setText (selectedTick->getName(), juce::dontSendNotification);
-        // all tick samples are stored as mono 44.1khz/32bit upto 2 seconds!
-        range.setRange (0.0, selectedTick->getSourceLengthInSamples() / BASE_SAMPLERATE);
+        name.setText (sample->name, juce::dontSendNotification);
+        range.setRange (0.0, sample->length);
         range.setPopupMenuEnabled (true);
-        range.setMinValue (selectedTick->getStartInSec());
-        range.setMaxValue (selectedTick->getEndInSec());
-        volume.setValue (selectedTick->getGain());
+        range.setMinAndMaxValues (sample->start, sample->end, juce::dontSendNotification);
+        volume.setValue (sample->gain, juce::dontSendNotification);
+        selectedSampleId = sample->id;
     }
 }
 

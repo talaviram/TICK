@@ -10,7 +10,7 @@
 
 #pragma once
 
-#include "PluginProcessor.h"
+#include "model/JuceState.h"
 #include "model/TapModel.h"
 
 class EditBeatView;
@@ -21,7 +21,7 @@ class PerformView
       public juce::ChangeListener
 {
 public:
-    PerformView (TickSettings& stateToLink, TicksHolder& ticks, SamplesPaint& samplesPaint);
+    PerformView (TickSettings&, SamplesPaint&);
     ~PerformView() override;
     void resized() override;
     void setEditMode (bool);
@@ -95,7 +95,6 @@ private:
     };
 
     TickSettings& state;
-    TicksHolder& ticks;
     SamplesPaint& samplesPaint;
 
     juce::Viewport viewport;

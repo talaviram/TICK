@@ -176,9 +176,9 @@ TickAudioProcessorEditor::TickAudioProcessorEditor (TickAudioProcessor& p)
 
     addAndMakeVisible (mainArea);
 
-    samplesPaint = std::make_unique<SamplesPaint> (tickProcessor.getTicks());
+    samplesPaint = std::make_unique<SamplesPaint> (state);
 
-    samplesView = std::make_unique<ManageSamplesView> (*samplesPaint, tickProcessor.getTicks());
+    samplesView = std::make_unique<ManageSamplesView> (*samplesPaint, state);
     samplesView->closeButton.onClick = [this]
     { showSamples (false); };
     mainArea.addChildComponent (*samplesView);
@@ -198,7 +198,7 @@ TickAudioProcessorEditor::TickAudioProcessorEditor (TickAudioProcessor& p)
         tickProcessor.getState().setPlaying (bottomBar.transportButton.getToggleState());
     };
 
-    performView.reset (new PerformView (tickProcessor.getState(), tickProcessor.getTicks(), *samplesPaint));
+    performView = std::make_unique<PerformView> (state, *samplesPaint);
     performView->onCloseEdit = [this]
     { setEditMode (false); };
     performView->onSampleSelected = [this] (int sample)
