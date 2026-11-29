@@ -75,7 +75,18 @@ set(JUCE_ENABLE_MODULE_SOURCE_GROUPS ON CACHE BOOL INTERNAL)
 set_property(GLOBAL PROPERTY USE_FOLDERS YES)
 
 add_subdirectory(${CMAKE_SOURCE_DIR}/libsamplerate)
+
+# JUCE builds juceaide for the host during Android configuration. On macOS,
+# the pinned JUCE needs a deployment target where CGWindowListCreateImage is available.
+if(ANDROID AND CMAKE_HOST_APPLE AND NOT DEFINED ENV{MACOSX_DEPLOYMENT_TARGET})
+    set(ENV{MACOSX_DEPLOYMENT_TARGET} "12.0")
+    set(TICK_UNSET_MACOS_DEPLOYMENT_TARGET ON)
+endif()
 add_subdirectory(${CMAKE_SOURCE_DIR}/JUCE)
+if(TICK_UNSET_MACOS_DEPLOYMENT_TARGET)
+    unset(ENV{MACOSX_DEPLOYMENT_TARGET})
+    unset(TICK_UNSET_MACOS_DEPLOYMENT_TARGET)
+endif()
 
 set(PLUGIN_FORMATS_TO_BUILD Standalone)
 
@@ -208,6 +219,18 @@ target_sources(TICK_Standalone
     Source/Standalone.cpp
 )
 
+if(ANDROID)
+    # The JUCE Java bootstrap loads this library by name.
+    set_target_properties(TICK_Standalone PROPERTIES OUTPUT_NAME juce_jni)
+    target_compile_definitions(TICK PUBLIC
+        JUCE_DISPLAY_SPLASH_SCREEN=1
+        JUCE_USE_DARK_SPLASH_SCREEN=1
+        JUCE_USE_MP3AUDIOFORMAT=1
+        JUCE_USE_LAME_AUDIO_FORMAT=1
+        JUCE_STANDALONE_FILTER_WINDOW_USE_KIOSK_MODE=0
+    )
+endif()
+
 target_compile_definitions(TICK
     PUBLIC
     DONT_SET_USING_JUCE_NAMESPACE=1
@@ -250,12 +273,15 @@ juce_add_binary_data(TickBinaryData
     Media/unfold_more_black_24dp.svg
 )
 
-add_custom_target(
-    generate_git_revision
+set(TICK_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
+add_custom_target(generate_git_revision
     COMMAND ${CMAKE_COMMAND}
-    -Dlocal_dir="${CMAKE_CURRENT_SOURCE_DIR}"
-    -Doutput_dir="${CMAKE_CURRENT_SOURCE_DIR}/Source/utils"
-    -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/gitversion.cmake")
+        "-Dlocal_dir=${CMAKE_CURRENT_SOURCE_DIR}"
+        "-Doutput_dir=${TICK_GENERATED_DIR}/utils"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/gitversion.cmake"
+    BYPRODUCTS "${TICK_GENERATED_DIR}/utils/gitversion.h"
+    VERBATIM
+)
 
 add_dependencies(TICK generate_git_revision)
 
@@ -283,6 +309,7 @@ target_link_libraries(TICK
 
 target_include_directories(TICK
     PRIVATE
+    ${TICK_GENERATED_DIR}
     ${CMAKE_SOURCE_DIR}
     ${CMAKE_SOURCE_DIR}/Source
     ${CMAKE_SOURCE_DIR}/JUX

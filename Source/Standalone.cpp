@@ -185,4 +185,9 @@ Image JUCE_CALLTYPE juce_getIAAHostIcon (int size)
 }
 #endif
 
+#if JUCE_ANDROID
+// JUCE looks up the app factory with dlsym on Android.
+extern "C" __attribute__ ((visibility ("default"))) juce::JUCEApplicationBase* juce_CreateApplication();
+#endif
+
 START_JUCE_APPLICATION (StandaloneFilterApp)
