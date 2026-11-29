@@ -63,11 +63,12 @@ TickAudioProcessorEditor::TickAudioProcessorEditor (TickAudioProcessor& p)
     editModeButton.setColour (juce::TextButton::ColourIds::textColourOffId, TickLookAndFeel::Colours::mint);
     editModeButton.setColour (juce::TextButton::ColourIds::textColourOnId, TickLookAndFeel::Colours::mint);
     editModeButton.setColour (juce::TextButton::ColourIds::textColourOffId, TickLookAndFeel::Colours::mint);
-    editModeButton.setToggleState (static_cast<bool> (state.view.isEdit.getValue()), juce::dontSendNotification);
-    editModeButton.getToggleStateValue().referTo (state.view.isEdit);
+    editModeButton.onClick = [this]
+    { setEditMode (editModeButton.getToggleState()); };
     samplesButton.setClickingTogglesState (true);
     samplesButton.setColour (DrawableButton::backgroundOnColourId, Colours::transparentBlack);
-    samplesButton.getToggleStateValue().referTo (state.view.showEditSamples);
+    samplesButton.onClick = [this]
+    { showSamples (samplesButton.getToggleState()); };
     addAndMakeVisible (editModeButton);
 
     auto samplesIcon = juce::DrawablePath::createFromImageData (BinaryData::sampleicon_svg, BinaryData::sampleicon_svgSize);
@@ -182,21 +183,15 @@ TickAudioProcessorEditor::TickAudioProcessorEditor (TickAudioProcessor& p)
     samplesPaint = std::make_unique<SamplesPaint> (tickProcessor.getTicks());
 
     samplesView = std::make_unique<ManageSamplesView> (*samplesPaint, tickProcessor.getTicks());
-    samplesView->closeButton.onClick = [&state]
-    {
-        state.view.showEditSamples = false;
-    };
+    samplesView->closeButton.onClick = [this]
+    { showSamples (false); };
     mainArea.addChildComponent (*samplesView);
 
     topBar.leftButton.setAccessible (false);
     topBar.rightButton.setAccessible (false);
     topBar.centerLabel.getTextValue().referTo (state.presetName.getPropertyAsValue());
     topBar.centerLabel.onClick = [this]
-    {
-        auto& showPresetValue = tickProcessor.getState().view.showPresetsView;
-        const bool value = showPresetValue.getValue();
-        showPresetValue.setValue (! value);
-    };
+    { showPresets (! presetsAreShowing); };
     addAndMakeVisible (topBar);
     settingsButton.setTitle ("Settings");
     settingsButton.toFront (false);
@@ -206,9 +201,20 @@ TickAudioProcessorEditor::TickAudioProcessorEditor (TickAudioProcessor& p)
     // bottomBar add on resize
 
     performView.reset (new PerformView (tickProcessor.getState(), tickProcessor.getTicks(), *samplesPaint));
+    performView->onCloseEdit = [this]
+    { setEditMode (false); };
+    performView->onSampleSelected = [this] (int sample)
+    { selectSample (sample); };
+    performView->onEditSample = [this] (int sample)
+    {
+        selectSample (sample);
+        showSamples (true);
+    };
     mainArea.addAndMakeVisible (*performView);
 
     presetsView.reset (new PresetsView (tickProcessor.getState(), tickProcessor.getTicks()));
+    presetsView->onClose = [this]
+    { showPresets (false); };
     addAndMakeVisible (*presetsView);
 
     sidePanelArea.setAlwaysOnTop (true);
@@ -222,11 +228,6 @@ TickAudioProcessorEditor::TickAudioProcessorEditor (TickAudioProcessor& p)
     aboutView.reset (new AboutView (AudioProcessor::getWrapperTypeDescription (tickProcessor.wrapperType)));
     addChildComponent (aboutView.get());
     aboutView->setAlwaysOnTop (true);
-
-    // register view state notifications
-    tickProcessor.getState().view.isEdit.addListener (this);
-    tickProcessor.getState().view.showEditSamples.addListener (this);
-    tickProcessor.getState().view.showPresetsView.addListener (this);
 
 #if ! JUCE_IOS
     auto useOpenGL = appProperties.getUserSettings()->getBoolValue ("opengl", true);
@@ -268,10 +269,7 @@ TickAudioProcessorEditor::TickAudioProcessorEditor (TickAudioProcessor& p)
 
 TickAudioProcessorEditor::~TickAudioProcessorEditor()
 {
-    // unregister view state notifications
-    tickProcessor.getState().view.isEdit.removeListener (this);
-    tickProcessor.getState().view.showEditSamples.removeListener (this);
-    tickProcessor.getState().view.showPresetsView.removeListener (this);
+    stopTimer();
     juce::LookAndFeel::setDefaultLookAndFeel (nullptr);
 }
 
@@ -358,9 +356,9 @@ void TickAudioProcessorEditor::resized()
         bottomBar.setBounds (topBar.extendedBarArea);
     }
     performView->setBounds (performViewArea);
-    if (samplesView->isVisible())
+    if (samplesAreShowing)
         samplesView->setBounds (performView->getBounds());
-    presetsView->setBounds (mainArea.getLocalBounds().translated (0, (bool) tickProcessor.getState().view.showPresetsView.getValue() == true ? 0 : getHeight()));
+    presetsView->setBounds (mainArea.getLocalBounds().translated (0, presetsAreShowing ? 0 : getHeight()));
     aboutView->setBounds (getLocalBounds());
 }
 
@@ -390,54 +388,72 @@ bool TickAudioProcessorEditor::keyPressed (const juce::KeyPress& key)
     return false;
 }
 
-void TickAudioProcessorEditor::valueChanged (juce::Value& value)
+void TickAudioProcessorEditor::setEditMode (bool editing)
 {
-    auto& state = tickProcessor.getState();
-#if JUCE_DEBUG
-    // Indicate dirty only while debugging
-    repaint();
-#endif
-    if (value.refersToSameSourceAs (state.view.isEdit))
+    if (isEditing == editing)
+        return;
+
+    isEditing = editing;
+    editModeButton.setToggleState (editing, dontSendNotification);
+    editModeButton.setButtonText (editing ? "Done" : "Edit");
+    performView->setEditMode (editing);
+    if (editing)
+        showPresets (false);
+    else
+        showSamples (false);
+}
+
+void TickAudioProcessorEditor::selectSample (int sample)
+{
+    selectedSample = sample;
+    if (samplesAreShowing)
+        samplesView->updateSelection (selectedSample);
+}
+
+void TickAudioProcessorEditor::showSamples (bool showing)
+{
+    samplesButton.setToggleState (showing, dontSendNotification);
+    if (samplesAreShowing == showing)
+        return;
+
+    samplesAreShowing = showing;
+    auto& animator = juce::Desktop::getInstance().getAnimator();
+    const auto bounds = performView->getBounds();
+    if (showing)
     {
-        if (static_cast<bool> (value.getValue()))
-        {
-            editModeButton.setButtonText ("Done");
-            performView->setEditMode (true);
-            if (static_cast<bool> (state.view.showPresetsView.getValue()) == true)
-                state.view.showPresetsView.setValue (false);
-        }
-        else
-        {
-            editModeButton.setButtonText ("Edit");
-            performView->setEditMode (false);
-            performView->setVisible (true);
-            samplesView->setVisible (false);
-            samplesButton.setToggleState (false, juce::dontSendNotification);
-        }
+        samplesView->updateSelection (selectedSample);
+        samplesView->setBounds (bounds.translated (0, getHeight()));
+        samplesView->setVisible (true);
+        samplesView->toFront (false);
     }
-    else if (value.refersToSameSourceAs (state.view.showEditSamples))
+    else if (! isEditing)
     {
-        samplesView->updateSelection (state.selectedEdit);
-        if (value.getValue())
-            samplesView->toFront (false);
-        const auto baseBounds = performView->getBounds();
-        samplesView->setBounds (value.getValue() ? baseBounds.translated (0, getHeight()) : baseBounds);
-        const auto to = value.getValue() ? baseBounds : baseBounds.translated (0, mainArea.getHeight());
-        juce::Desktop::getInstance().getAnimator().animateComponent (samplesView.get(), to, 1.0f, 200, false, 1.0, 1.0);
+        animator.cancelAnimation (samplesView.get(), false);
+        samplesView->setVisible (false);
+        return;
     }
-    else if (value.refersToSameSourceAs (state.view.showPresetsView))
-    {
-        settingsButton.setAccessible (! value.getValue());
-        editModeButton.setAccessible (! value.getValue());
-        samplesView->setAccessible (! value.getValue());
-        performView->setAccessible (! value.getValue());
-        const auto safeBounds = topBar.getBounds().withBottom (getLocalBounds().getBottom() - (topBar.extendedTopBar ? 0 : bottomBar.getHeight()));
-        presetsView->setBounds (value.getValue() ? getLocalBounds().translated (0, getHeight()) : safeBounds);
-        const auto to = value.getValue() ? safeBounds : getLocalBounds().translated (0, getHeight());
-        juce::Desktop::getInstance().getAnimator().animateComponent (presetsView.get(), to, 1.0f, 200, false, 1.0, 1.0);
-        presetsView->toFront (false);
-        topBar.centerLabel.setColour (juce::Label::ColourIds::textColourId, (bool) value.getValue() == true ? TickLookAndFeel::Colours::mint : juce::Colours::white);
-    }
+
+    const auto target = showing ? bounds : bounds.translated (0, mainArea.getHeight());
+    animator.animateComponent (samplesView.get(), target, 1.0f, 200, false, 1.0f, 1.0f);
+}
+
+void TickAudioProcessorEditor::showPresets (bool showing)
+{
+    if (presetsAreShowing == showing)
+        return;
+
+    presetsAreShowing = showing;
+    settingsButton.setAccessible (! showing);
+    editModeButton.setAccessible (! showing);
+    samplesView->setAccessible (! showing);
+    performView->setAccessible (! showing);
+
+    const auto bounds = topBar.getBounds().withBottom (getLocalBounds().getBottom() - (topBar.extendedTopBar ? 0 : bottomBar.getHeight()));
+    presetsView->setBounds (showing ? bounds.translated (0, getHeight()) : bounds);
+    const auto target = showing ? bounds : bounds.translated (0, getHeight());
+    Desktop::getInstance().getAnimator().animateComponent (presetsView.get(), target, 1.0f, 200, false, 1.0f, 1.0f);
+    presetsView->toFront (false);
+    topBar.centerLabel.setColour (Label::textColourId, showing ? TickLookAndFeel::Colours::mint : Colours::white);
 }
 
 void TickAudioProcessorEditor::timerCallback()

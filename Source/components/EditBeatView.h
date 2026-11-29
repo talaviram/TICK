@@ -29,6 +29,8 @@ public:
 
     void updateSelection (const std::vector<int>& selection);
 
+    std::function<void (int)> onSampleSelected, onEditSample;
+
     // allows editor to 'listen' for beat updates.
     std::function<void (std::vector<int>& selection)> onBeatUpdate {};
 

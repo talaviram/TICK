@@ -27,6 +27,9 @@ public:
     void setEditMode (bool);
     void update (double currentPos);
 
+    std::function<void()> onCloseEdit;
+    std::function<void (int)> onSampleSelected, onEditSample;
+
     void mouseDown (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
 

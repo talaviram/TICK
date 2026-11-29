@@ -145,7 +145,6 @@ void EditBeatView::updateSelection (const std::vector<int>& newSelection)
         return;
     }
     auto& assignment = state.beatAssignments[selection[0]];
-    state.selectedEdit = assignment.tickIdx.get();
     currentColour = TickLookAndFeel::sampleColourPallete[assignment.tickIdx.get()];
 
     beatScrollBack.setVisible (true);
@@ -164,11 +163,6 @@ void EditBeatView::updateSelection (const std::vector<int>& newSelection)
         samplesList.selectRow (assignment.tickIdx.get());
         beatLabel.setVisible (true);
         beatVolume.setVisible (true);
-        if (state.view.showEditSamples.getValue())
-        {
-            state.view.showEditSamples.setValue (false);
-            state.view.showEditSamples.setValue (true);
-        }
     }
     else
     {
@@ -176,6 +170,8 @@ void EditBeatView::updateSelection (const std::vector<int>& newSelection)
         beatLabel.setVisible (false);
         beatVolume.setVisible (false);
     }
+    if (onSampleSelected)
+        onSampleSelected (samplesList.getSelectedRow());
     if (onBeatUpdate)
         onBeatUpdate (selection);
 }
@@ -193,11 +189,6 @@ int EditBeatView::SamplesModel::getNumRows()
 
 void EditBeatView::SamplesModel::paintListBoxItem (int rowNumber, juce::Graphics& g, int width, int height, bool rowIsSelected)
 {
-    // no need to draw, also samples might be updated
-    // as we draw...
-    if (owner.state.view.showEditSamples.getValue())
-        return;
-
     const auto isLast = isLastRow (rowNumber);
     if (rowIsSelected)
         g.fillAll (owner.currentColour);
@@ -255,7 +246,8 @@ void EditBeatView::SamplesModel::SampleOption::mouseDown (const juce::MouseEvent
             switch (value)
             {
                 case 1:
-                    owner.state.view.showEditSamples = true;
+                    if (owner.onEditSample)
+                        owner.onEditSample (row);
                     break;
                 case 2:
                 {

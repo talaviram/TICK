@@ -31,7 +31,7 @@ namespace jux
     class ListBoxMenu;
 }
 
-class TickAudioProcessorEditor : public juce::AudioProcessorEditor, private juce::Timer, private juce::Value::Listener
+class TickAudioProcessorEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
     TickAudioProcessorEditor (TickAudioProcessor&);
@@ -58,13 +58,19 @@ public:
     }
 #endif
 
-    // Value::Listener
-    void valueChanged (juce::Value&) override;
-
     juce::PropertySet* standaloneProps { nullptr };
 
 private:
     void initAppProperties();
+    void setEditMode (bool);
+    void showSamples (bool);
+    void showPresets (bool);
+    void selectSample (int);
+
+    bool isEditing = false;
+    bool samplesAreShowing = false;
+    bool presetsAreShowing = false;
+    int selectedSample = -1;
 
     class Background : public juce::Component
     {
@@ -106,12 +112,12 @@ private:
         SidePanel* panel;
     } sidePanelArea;
 
+    std::unique_ptr<SamplesPaint> samplesPaint;
+
     // views
     std::unique_ptr<PresetsView> presetsView;
     std::unique_ptr<PerformView> performView;
     std::unique_ptr<ManageSamplesView> samplesView;
-
-    std::unique_ptr<SamplesPaint> samplesPaint;
 
     std::unique_ptr<Component> aboutView;
     // Settings

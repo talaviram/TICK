@@ -312,9 +312,6 @@ private:
 struct View
 {
     juce::Value windowSize; // desktop only
-    juce::Value isEdit;
-    juce::Value showEditSamples;
-    juce::Value showPresetsView;
 };
 
 // Transport State
@@ -577,7 +574,6 @@ public:
     juce::CachedValue<int> numOfTicks;
     juce::String presetHash;
     double samplerate { 0 };
-    int selectedEdit { -1 };
 
     View view;
     Transport transport;

@@ -117,8 +117,10 @@ PresetsView::PresetsView (TickSettings& stateRef, TicksHolder& ticksRef)
         topBar->centerLabel.isOpen = true;
         topBar->centerLabel.setColour (juce::Label::textColourId, TickLookAndFeel::Colours::mint);
         topBar->centerLabel.getTextValue().referTo (state.presetName.getPropertyAsValue());
-        topBar->centerLabel.onClick = [this] {
-            state.view.showPresetsView.setValue (false);
+        topBar->centerLabel.onClick = [this]
+        {
+            if (onClose)
+                onClose();
         };
         topBar->centerLabel.setDescription ("Click to close presets view");
         auto moreImage = Drawable::createFromImageData (BinaryData::more_horiz24px_svg, BinaryData::more_horiz24px_svgSize);
@@ -291,7 +293,8 @@ void PresetsView::backToParent()
     // fail safe...
     if (isRoot())
     {
-        state.view.showPresetsView.setValue (false);
+        if (onClose)
+            onClose();
     }
     else if (directoryContents != nullptr)
     {

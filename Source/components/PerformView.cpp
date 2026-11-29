@@ -37,6 +37,11 @@ PerformView::PerformView (TickSettings& stateToLink, TicksHolder& ticksToLink, S
             selectionChanged (i, false);
     };
 
+    editView->onSampleSelected = [this] (int sample)
+    { if (onSampleSelected) onSampleSelected (sample); };
+    editView->onEditSample = [this] (int sample)
+    { if (onEditSample) onEditSample (sample); };
+
     beatsView.addMouseListener (this, false);
     topBar.tapMode.addMouseListener (this, true);
     // draggable labels...
@@ -329,7 +334,8 @@ void PerformView::mouseUp (const juce::MouseEvent& e)
 {
     if (e.originalComponent == &beatsView && isEditMode)
     {
-        state.view.isEdit.setValue (false);
+        if (onCloseEdit)
+            onCloseEdit();
         return;
     }
 

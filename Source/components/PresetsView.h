@@ -23,6 +23,7 @@ public:
     const juce::File& getCurrentRoot() const;
     juce::File getFileForIndex (int) const;
     void savePreset (juce::File, bool discardTransport);
+    std::function<void()> onClose;
 
 private:
     TickSettings& state;
