@@ -58,6 +58,26 @@ Some binaries are built/distributed as GPLv3, some are closed source to comply w
 
 The TICK codebase though is fully open of course.
 
+Initialize the dependencies with `git submodule update --init --recursive`.
+
+### Android
+
+Open `android/` in Android Studio, or build a debug APK from the repository root.
+The project uses JDK 17, Android SDK Platform 33, NDK 25.2.9519653, and the
+Android SDK's CMake 3.22.1 package. Set `ANDROID_HOME` to your SDK location or
+let Android Studio create `android/local.properties`. The build also needs a
+host C++ toolchain for JUCE's asset generator.
+
+```sh
+./android/gradlew -p android :app:assembleDebug
+```
+
+The APK is written to `android/app/build/outputs/apk/debug/app-debug.apk`.
+Use `:app:assembleRelease` to build an unsigned release APK.
+Gradle builds the same `TICK_Standalone` CMake target used by the other platforms.
+The root `VERSION.txt` file supplies the release version. Android's `versionCode`
+is maintained separately in `android/app/build.gradle`.
+
 License and Binaries
 --------------------
 TICK uses [JUCE](https://www.juce.com) framework.
