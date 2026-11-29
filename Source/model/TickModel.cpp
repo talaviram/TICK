@@ -17,12 +17,9 @@
 
 static const auto maxSamples = 2.0 * BASE_SAMPLERATE;
 
-Tick::Tick (const char* tickName, const float* const* audioToSave, const int numOfSamples, const int numOfChannels, double sampleRate) : name (tickName),
-                                                                                                                                         lastSampleRate (BASE_SAMPLERATE),
-                                                                                                                                         resampled ({}),
-                                                                                                                                         numOfResampledSamples (0),
-                                                                                                                                         startPosInSec (0),
-                                                                                                                                         endPosInSec (numOfSamples / BASE_SAMPLERATE)
+static std::atomic<uint64_t> nextIdentity { 1 };
+
+Tick::Tick (const char* tickName, const float* const* audioToSave, const int numOfSamples, const int numOfChannels, double sampleRate) : identity (nextIdentity.fetch_add (1, std::memory_order_relaxed)), name (tickName), lastSampleRate (BASE_SAMPLERATE), resampled ({}), numOfResampledSamples (0), startPosInSec (0), endPosInSec (numOfSamples / BASE_SAMPLERATE)
 {
     // limit to sample up to 2 seconds.
     const auto samplesToRead = fmin (numOfSamples, 2.0 * sampleRate);

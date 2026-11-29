@@ -13,6 +13,8 @@
 
 #include "JuceHeader.h"
 #include "TickModel.h"
+#include <algorithm>
+#include <optional>
 
 namespace IDs
 {
@@ -404,6 +406,139 @@ public:
     void setVerticalLayout (bool vertical) { isVertical.setValue (vertical, nullptr); }
     void setWindowSize (juce::Point<int> size) { view.windowSize.setValue (juce::VariantConverter<ViewDiemensions>::toVar (size)); }
 
+    struct BeatAssignment
+    {
+        int sample = 0;
+        float gain = 1.0f;
+    };
+
+    struct SampleInfo
+    {
+        uint64_t id = 0;
+        juce::String name;
+        double length = 0.0;
+        double start = 0.0;
+        double end = 0.0;
+        float gain = 1.0f;
+    };
+
+    struct SampleWaveform
+    {
+        std::shared_ptr<const float> source;
+        int length = 0;
+        uint64_t id = 0;
+    };
+
+    BeatAssignment getBeat (int beat) const
+    {
+        if (! juce::isPositiveAndBelow (beat, kMaxBeatAssignments))
+            return {};
+        const auto& entry = beatAssignments[beat];
+        return { entry.tickIdx.get(), entry.gain.get() };
+    }
+
+    void setBeatGain (int beat, float gain)
+    {
+        if (juce::isPositiveAndBelow (beat, kMaxBeatAssignments))
+            beatAssignments[beat].gain = juce::jlimit (0.0f, 1.0f, gain);
+    }
+
+    void assignSample (int beat, int sample, bool onward = false, uint64_t expectedId = 0)
+    {
+        const auto info = getSample (sample);
+        if (! juce::isPositiveAndBelow (beat, kMaxBeatAssignments) || ! info || (expectedId != 0 && info->id != expectedId))
+            return;
+
+        for (auto index = beat; index < (onward ? kMaxBeatAssignments : beat + 1); ++index)
+            beatAssignments[index].tickIdx = sample;
+    }
+
+    void addChangeListener (juce::ChangeListener* listener) { ticksHolder.addChangeListener (listener); }
+    void removeChangeListener (juce::ChangeListener* listener) { ticksHolder.removeChangeListener (listener); }
+
+    int getSampleCount() const
+    {
+        const scoped_lock guard (ticksHolder.getLock());
+        return static_cast<int> (ticksHolder.getNumOfTicks());
+    }
+
+    std::optional<SampleInfo> getSample (int index) const
+    {
+        const scoped_lock guard (ticksHolder.getLock());
+        if (index < 0 || static_cast<size_t> (index) >= ticksHolder.getNumOfTicks())
+            return std::nullopt;
+
+        const auto& tick = ticksHolder[static_cast<size_t> (index)];
+        return SampleInfo { tick.getIdentity(), tick.getName(), tick.getSourceLengthInSec(), tick.getStartInSec(), tick.getEndInSec(), tick.getGain() };
+    }
+
+    std::optional<SampleWaveform> getSampleWaveform (int index) const
+    {
+        const scoped_lock guard (ticksHolder.getLock());
+        if (index < 0 || static_cast<size_t> (index) >= ticksHolder.getNumOfTicks())
+            return std::nullopt;
+
+        auto& tick = ticksHolder[static_cast<size_t> (index)];
+        const auto length = tick.getSourceLengthInSamples();
+        std::shared_ptr<float[]> data (new float[static_cast<size_t> (length)]);
+        std::copy_n (tick.getTickSource(), length, data.get());
+        return SampleWaveform { std::shared_ptr<const float> (data, data.get()), length, tick.getIdentity() };
+    }
+
+    void setSampleGain (int index, uint64_t id, float gain)
+    {
+        const scoped_lock guard (ticksHolder.getLock());
+        if (index >= 0 && static_cast<size_t> (index) < ticksHolder.getNumOfTicks())
+        {
+            auto& sample = ticksHolder[static_cast<size_t> (index)];
+            if (sample.getIdentity() == id)
+                sample.setGain (gain);
+        }
+    }
+
+    void setSampleRange (int index, uint64_t id, double start, double end)
+    {
+        const scoped_lock guard (ticksHolder.getLock());
+        if (index >= 0 && static_cast<size_t> (index) < ticksHolder.getNumOfTicks())
+        {
+            auto& sample = ticksHolder[static_cast<size_t> (index)];
+            if (sample.getIdentity() == id)
+                sample.setRange (start, end);
+        }
+    }
+
+    void removeSample (int index, uint64_t expectedId = 0)
+    {
+        const auto info = getSample (index);
+        if (! info || (expectedId != 0 && info->id != expectedId))
+            return;
+
+        ticksHolder.removeTick (index);
+        for (auto& assignment : beatAssignments)
+        {
+            const auto assigned = assignment.tickIdx.get();
+            if (assigned > index)
+                assignment.tickIdx = assigned - 1;
+            else if (assigned == index)
+                assignment.tickIdx = juce::jmax (0, index - 1);
+        }
+    }
+
+    bool importSample (const juce::File& file, int beat, uint64_t replaceId = 0)
+    {
+        return storeImportedTick (std::unique_ptr<Tick> (ticksHolder.importAudioFile (file)), beat, replaceId);
+    }
+
+    bool importSample (const juce::URL& url, int beat, uint64_t replaceId = 0)
+    {
+        return storeImportedTick (std::unique_ptr<Tick> (ticksHolder.importURL (url)), beat, replaceId);
+    }
+
+    bool importSample (const juce::String& name, std::unique_ptr<juce::InputStream> input, int beat, uint64_t replaceId = 0)
+    {
+        return input != nullptr && storeImportedTick (std::unique_ptr<Tick> (ticksHolder.importAudioStream (name, std::move (input))), beat, replaceId);
+    }
+
 #define INFO_FILE_NAME "Info.xml"
 
     // Tick uses existing standards
@@ -604,7 +739,7 @@ public:
         numOfTicks.setValue (static_cast<int> (ticksHolder.getNumOfTicks()), nullptr);
     }
 
-    BeatAssignment beatAssignments[kMaxBeatAssignments];
+    ::BeatAssignment beatAssignments[kMaxBeatAssignments];
     juce::CachedValue<juce::String> presetName;
 
     juce::CachedValue<bool> useHostTransport;
@@ -625,6 +760,31 @@ public:
     std::atomic_bool isDirty { false };
 
 private:
+    bool storeImportedTick (std::unique_ptr<Tick> tick, int beat, uint64_t replaceId)
+    {
+        if (tick == nullptr)
+            return false;
+
+        if (replaceId == 0 && juce::isPositiveAndBelow (beat, kMaxBeatAssignments))
+        {
+            ticksHolder.addTick (std::move (tick));
+            beatAssignments[beat].tickIdx = getSampleCount() - 1;
+            return true;
+        }
+        if (replaceId != 0)
+        {
+            for (auto i = 0; i < getSampleCount(); ++i)
+            {
+                if (const auto info = getSample (i); info && info->id == replaceId)
+                {
+                    ticksHolder.replaceTick (i, std::move (tick));
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     juce::String getMeterAsText()
     {
         return juce::String (transport.numerator.get()) + "/" + juce::String (transport.denumerator.get());

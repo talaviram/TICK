@@ -14,6 +14,7 @@
 #pragma once
 
 #include <atomic>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -57,6 +58,7 @@ public:
     Tick (const char* name, const float* const* audioToSave, int numOfSamples, int numOfChannels = 1, double sampleRate = BASE_SAMPLERATE);
 
     std::string getName() const;
+    uint64_t getIdentity() const { return identity; }
 
     // Due to use of juce::AudioBuffer we return non-consts...
 
@@ -93,6 +95,7 @@ public:
 private:
     void mono_resample (const float* src, float* dst, double ratio, size_t numOfInSamples, size_t numOfOutSamples);
 
+    const uint64_t identity;
     std::string name;
     double lastSampleRate;
 
