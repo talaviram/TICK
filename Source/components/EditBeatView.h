@@ -10,7 +10,7 @@
 
 #pragma once
 
-#include "PluginProcessor.h"
+#include "model/MetronomeSettings.h"
 
 namespace jux
 {
@@ -20,7 +20,7 @@ namespace jux
 class EditBeatView : public juce::Component, juce::ChangeListener
 {
 public:
-    EditBeatView (TickSettings& state, TicksHolder& ticksRef);
+    EditBeatView (TickSettings&);
     ~EditBeatView() override;
 
     void resized() override;
@@ -29,13 +29,16 @@ public:
 
     void updateSelection (const std::vector<int>& selection);
 
+    void refreshBeatGain();
+    std::function<void (int)> onSampleSelected, onEditSample;
+
     // allows editor to 'listen' for beat updates.
     std::function<void (std::vector<int>& selection)> onBeatUpdate {};
 
 private:
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
-    juce::PopupMenu getAddSamplesMenu (int indexToReplace = -1);
-    void setNewImportedSample (int replaceIndex, std::unique_ptr<Tick> newTick);
+    void showAddSamplesMenu (uint64_t replaceId = 0);
+    juce::PopupMenu getAddSamplesMenu (int beat, uint64_t replaceId);
 
     struct SamplesModel : juce::ListBoxModel
     {
@@ -74,5 +77,4 @@ private:
 
     std::vector<int> selection {};
     TickSettings& state;
-    TicksHolder& ticks;
 };

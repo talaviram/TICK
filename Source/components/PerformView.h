@@ -10,7 +10,7 @@
 
 #pragma once
 
-#include "PluginProcessor.h"
+#include "model/MetronomeSettings.h"
 #include "model/TapModel.h"
 
 class EditBeatView;
@@ -21,11 +21,14 @@ class PerformView
       public juce::ChangeListener
 {
 public:
-    PerformView (TickSettings& stateToLink, TicksHolder& ticks, SamplesPaint& samplesPaint);
+    PerformView (TickSettings&, SamplesPaint&);
     ~PerformView() override;
     void resized() override;
     void setEditMode (bool);
-    void update (double currentPos);
+    void update (double currentPos, bool isPlaying);
+
+    std::function<void()> onCloseEdit;
+    std::function<void (int)> onSampleSelected, onEditSample;
 
     void mouseDown (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
@@ -92,7 +95,6 @@ private:
     };
 
     TickSettings& state;
-    TicksHolder& ticks;
     SamplesPaint& samplesPaint;
 
     juce::Viewport viewport;
@@ -102,7 +104,8 @@ private:
     TapModel tapModel;
 
     std::vector<std::unique_ptr<BeatView>> beats;
-    int beatsInRow = 4;
+    int denominator = 0;
+    bool verticalLayout = false;
     bool isEditMode = false;
     // used for mouse 'stepping'/dragging musical bpm/signature
     DragStep tempoDrag, numDrag, denumDrag;

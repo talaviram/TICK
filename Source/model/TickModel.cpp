@@ -11,18 +11,15 @@
 #include "TickModel.h"
 
 #include "../libsamplerate/src/samplerate.h"
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <cstring>
 
 static const auto maxSamples = 2.0 * BASE_SAMPLERATE;
 
-Tick::Tick (const char* tickName, const float* const* audioToSave, const int numOfSamples, const int numOfChannels, double sampleRate) : name (tickName),
-                                                                                                                                         lastSampleRate (BASE_SAMPLERATE),
-                                                                                                                                         resampled ({}),
-                                                                                                                                         numOfResampledSamples (0),
-                                                                                                                                         startPosInSec (0),
-                                                                                                                                         endPosInSec (numOfSamples / BASE_SAMPLERATE)
+Tick::Tick (const float* const* audioToSave, int numOfSamples, int numOfChannels, double sampleRate)
+    : lastSampleRate (BASE_SAMPLERATE), numOfResampledSamples (0), startPosInSec (0), endPosInSec (0)
 {
     // limit to sample up to 2 seconds.
     const auto samplesToRead = fmin (numOfSamples, 2.0 * sampleRate);
@@ -51,11 +48,6 @@ Tick::Tick (const char* tickName, const float* const* audioToSave, const int num
     }
 }
 
-std::string Tick::getName() const
-{
-    return name;
-}
-
 void Tick::mono_resample (const float* src, float* dst, double ratio, const size_t numOfInSamples, const size_t numOfOutSamples)
 {
     SRC_DATA src_data;
@@ -71,11 +63,10 @@ void Tick::mono_resample (const float* src, float* dst, double ratio, const size
 
 int Tick::getLengthInSamples() const
 {
-    auto numSamples = resampled ? numOfResampledSamples : getSourceLengthInSamples();
-    if (endPosInSec > 0)
-        return std::min<int> ((int) round ((endPosInSec - startPosInSec) * getSampleRate()), numSamples);
-    else
-        return numSamples;
+    const auto capacity = resampled ? numOfResampledSamples : getSourceLengthInSamples();
+    const auto start = std::clamp (static_cast<int> (round (startPosInSec * getSampleRate())), 0, capacity);
+    const auto end = std::clamp (static_cast<int> (round (endPosInSec * getSampleRate())), start, capacity);
+    return end - start;
 }
 
 int Tick::getSourceLengthInSamples() const
@@ -90,6 +81,7 @@ double Tick::getSourceLengthInSec() const
 
 void Tick::setSampleRate (double newSampleRate)
 {
+    lastSampleRate = newSampleRate;
     const auto newRatio = newSampleRate / BASE_SAMPLERATE;
     numOfResampledSamples = 0;
     resampled.reset();
@@ -107,16 +99,15 @@ double Tick::getSampleRate() const
     return lastSampleRate;
 }
 
-float* Tick::getTickAudioBuffer()
+const float* Tick::getTickAudioBuffer() const
 {
     const auto startPos = (int) round (getSampleRate() * startPosInSec);
     if (resampled)
-        return &resampled.get()[startPos];
-    else
-        return &getTickSource()[startPos];
+        return resampled.get() + startPos;
+    return sample.get() + startPos;
 }
 
-float* Tick::getTickSource()
+const float* Tick::getTickSource() const
 {
     return sample.get();
 }
@@ -146,52 +137,4 @@ float Tick::getGain() const
 void Tick::setGain (float newGain)
 {
     gain = newGain;
-}
-
-void Ticks::addTick (std::unique_ptr<Tick>&& tickToAdd)
-{
-    const scoped_lock sl (inuseLock);
-    ticks.push_back (std::move (tickToAdd));
-    printf ("Tick was added!\n");
-}
-
-void Ticks::replaceTick (const int idx, std::unique_ptr<Tick>&& newTick)
-{
-    const scoped_lock sl (inuseLock);
-    ticks[(size_t) idx] = std::move (newTick);
-    printf ("Tick was replaced!\n");
-}
-
-void Ticks::removeTick (int idx)
-{
-    const scoped_lock sl (inuseLock);
-    assert (idx >= 0 && idx < (int) ticks.size());
-    ticks.erase (ticks.begin() + idx);
-    printf ("Tick was removed!\n");
-}
-
-void Ticks::clear()
-{
-    const scoped_lock sl (inuseLock);
-    ticks.clear();
-    printf ("Tick was cleared!\n");
-}
-
-void Ticks::addTicks (std::vector<std::unique_ptr<Tick>> ticksToAdd, const double samplerate, const bool clearTicks)
-{
-    const scoped_lock sl (inuseLock);
-    if (clearTicks)
-        ticks.clear();
-
-    for (auto& tick : ticksToAdd)
-    {
-        tick->setSampleRate (samplerate > 0 ? samplerate : BASE_SAMPLERATE);
-        ticks.push_back (std::move (tick));
-    }
-    ticksToAdd.clear();
-}
-
-size_t Ticks::getNumOfTicks() const
-{
-    return ticks.size();
 }

@@ -25,25 +25,29 @@ const juce::Colour TickLookAndFeel::Colours::wood = juce::Colour::fromString ("f
 const juce::Colour TickLookAndFeel::Colours::mint = juce::Colour::fromString ("ffA8BFB2");
 const juce::Colour TickLookAndFeel::Colours::grey = juce::Colour::fromString ("ff373640");
 
-// should be greater or equal to kMaxTick...
-const juce::Colour TickLookAndFeel::sampleColourPallete[] = {
-    Colours::peach,
-    Colours::mint,
-    Colours::clay,
-    Colours::wood,
-    Colours::peach.brighter(),
-    Colours::mint.brighter(),
-    Colours::clay.brighter(),
-    Colours::wood.brighter(),
-    Colours::peach.brighter (2),
-    Colours::mint.brighter (2),
-    Colours::clay.brighter (2),
-    Colours::wood.brighter (2),
-    Colours::peach.brighter (3),
-    Colours::mint.brighter (3),
-    Colours::clay.brighter (3),
-    Colours::wood.brighter (3)
+static const juce::Colour sampleColours[] = {
+    TickLookAndFeel::Colours::peach,
+    TickLookAndFeel::Colours::mint,
+    TickLookAndFeel::Colours::clay,
+    TickLookAndFeel::Colours::wood,
+    TickLookAndFeel::Colours::peach.brighter(),
+    TickLookAndFeel::Colours::mint.brighter(),
+    TickLookAndFeel::Colours::clay.brighter(),
+    TickLookAndFeel::Colours::wood.brighter(),
+    TickLookAndFeel::Colours::peach.brighter (2),
+    TickLookAndFeel::Colours::mint.brighter (2),
+    TickLookAndFeel::Colours::clay.brighter (2),
+    TickLookAndFeel::Colours::wood.brighter (2),
+    TickLookAndFeel::Colours::peach.brighter (3),
+    TickLookAndFeel::Colours::mint.brighter (3),
+    TickLookAndFeel::Colours::clay.brighter (3),
+    TickLookAndFeel::Colours::wood.brighter (3)
 };
+
+juce::Colour TickLookAndFeel::sampleColour (int index)
+{
+    return sampleColours[static_cast<size_t> (juce::jmax (0, index)) % std::size (sampleColours)];
+}
 
 juce::Path TickLookAndFeel::createTransportIcon (juce::Rectangle<int> b, const bool isPlaying, const float proportion)
 {

@@ -10,7 +10,7 @@
 
 #include "UtilityFunctions.h"
 #include "components/LookAndFeel.h"
-#include "model/JuceState.h"
+#include "model/MetronomeSettings.h"
 
 const char* TickUtils::kPresetExtension = ".tickpreset";
 
@@ -26,20 +26,6 @@ File TickUtils::getUserFolder()
         getAppGroupContainerLocation ("group.talaviram.TICKPresets")
 #endif
             .getChildFile ("Presets");
-}
-
-String TickUtils::getPresetHash (InputStream& zipSource)
-{
-    ZipFile archive (zipSource);
-    auto idx = archive.getIndexOfFileName (INFO_FILE_NAME);
-    if (idx >= 0)
-    {
-        std::unique_ptr<InputStream> stream (archive.createStreamForEntry (idx));
-        auto parsed = XmlDocument::parse (stream->readEntireStreamAsString());
-        if (parsed)
-            return parsed->getStringAttribute (IDs::uuid);
-    }
-    return String();
 }
 
 static std::unique_ptr<Drawable> replaceColourAndReturnCopy (Drawable* baseImage, Colour newColour, Colour baseColour = Colours::black)
@@ -63,36 +49,13 @@ void TickUtils::setDrawableFromSVG (juce::DrawableButton* btn, juce::Drawable* b
     btn->setImages (normal.get(), over.get(), down.get(), disabled.get(), normalOn.get(), overOn.get(), downOn.get());
 }
 
-bool TickUtils::isValidPreset (const juce::File& file, bool deep)
+bool TickUtils::isValidPreset (const juce::File& file)
 {
-    if (! file.exists() || file.isDirectory())
-        return false;
-
-    // 2MB of preset?!?
-    if (file.getSize() > 1024 * 1024 * 2)
+    if (! file.existsAsFile())
         return false;
 
     ZipFile archive (file);
-    if (archive.getNumEntries() == 0)
-        return false;
-
-    const auto idx = archive.getIndexOfFileName (INFO_FILE_NAME);
-    if (idx == -1)
-        return false;
-
-    if (archive.getEntry (idx)->uncompressedSize > 512 * 1000)
-        return false;
-
-    // shallow test indicates a preset
-    if (! deep)
-        return true;
-
-    auto data = std::unique_ptr<InputStream> (archive.createStreamForEntry (idx));
-    auto info = ValueTree::fromXml (data->readString());
-    if (! info.hasType (IDs::TICK_SETTINGS))
-        return false;
-
-    return true;
+    return TickSettings::inspectArchive (archive).has_value();
 }
 
 void TickUtils::processClip (juce::AudioBuffer<float>& buf)

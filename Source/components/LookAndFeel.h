@@ -55,7 +55,7 @@ public:
         return bg;
     }
 
-    static const juce::Colour sampleColourPallete[];
+    static juce::Colour sampleColour (int index);
 
     TickLookAndFeel();
 

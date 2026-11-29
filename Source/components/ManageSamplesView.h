@@ -10,7 +10,6 @@
 
 #pragma once
 
-#include "PluginProcessor.h"
 #include "utils/SamplesPaint.h"
 
 namespace jux
@@ -23,7 +22,8 @@ class ManageSamplesView
       juce::ChangeListener
 {
 public:
-    ManageSamplesView (SamplesPaint&, TicksHolder& ticks);
+    ManageSamplesView (SamplesPaint&, TickSettings&);
+    ~ManageSamplesView() override;
 
     void resized() override;
     void paint (juce::Graphics& g) override;
@@ -33,38 +33,29 @@ public:
         CloseButton();
         void paintButton (juce::Graphics&, bool, bool);
     } closeButton;
-    // TODO: enforce in model!
-    static constexpr auto kMaxSamples = 16;
-
-    juce::Value viewState;
-
-    // single selection, no multiple!
     void updateSelection (int index);
 
 private:
-    juce::NormalisableRange<float> heightNorm;
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
 
     void invalidateSampleCells();
 
-    struct EditSection : juce::Component, juce::Value::Listener
+    struct EditSection : juce::Component
     {
-        EditSection();
-        void setSelectedSample (Tick*);
+        explicit EditSection (ManageSamplesView&);
+        void setSelectedSample (const std::optional<TickSettings::SampleInfo>&);
         void resized() override;
         void paint (juce::Graphics&) override;
 
-        // Value::Listener
-        void valueChanged (juce::Value&) override;
-
-        Tick* selectedTick { nullptr };
+        ManageSamplesView& owner;
+        uint64_t selectedSampleId = 0;
         juce::Label name;
         juce::Slider volume;
         juce::Slider range;
     };
 
-    TicksHolder& ticks;
-    int lastSelection { 0 };
+    TickSettings& state;
+    int lastSelection { -1 };
 
     EditSection editSection;
 

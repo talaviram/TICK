@@ -112,7 +112,7 @@ public:
         systemSuspended = true;
 #if JUCE_IOS || JUCE_ANDROID
         mainWindow->pluginHolder->savePluginState();
-        if (static_cast<TickAudioProcessor*> (mainWindow->getAudioProcessor())->playheadPosition_.getIsPlaying())
+        if (static_cast<TickAudioProcessor*> (mainWindow->getAudioProcessor())->getPlaybackStatus().position.getIsPlaying())
             return;
         Timer::callAfterDelay (60 * 1000, [this]() {
             // only after 1min
