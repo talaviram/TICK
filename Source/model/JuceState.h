@@ -289,8 +289,12 @@ public:
     // this expects specific WAVE with the proper metadata.
     static std::unique_ptr<Tick> createTickFromWave (juce::InputStream* input)
     {
+        if (input == nullptr)
+            return {};
         std::unique_ptr<juce::AudioFormatReader> reader (juce::WavAudioFormat().createReaderFor (input, true));
-        jassert (reader->lengthInSamples > 0);
+        if (reader == nullptr || reader->sampleRate <= 0 || reader->lengthInSamples <= 0
+            || static_cast<double> (reader->lengthInSamples) > 2.0 * reader->sampleRate)
+            return {};
         juce::AudioBuffer<float> wavData;
         wavData.setSize (1, (int) reader->lengthInSamples);
         reader->read (&wavData, 0, (int) reader->lengthInSamples, 0, true, false);
@@ -298,7 +302,8 @@ public:
         const auto start = reader->metadataValues.getValue (juce::WavAudioFormat::riffInfoStartTimecode, "0.0").getDoubleValue();
         const auto end = reader->metadataValues.getValue (juce::WavAudioFormat::riffInfoEndTimecode, "0.0").getDoubleValue();
         const auto gain = (float) reader->metadataValues.getValue (juce::WavAudioFormat::riffInfoComment, "1.0").getDoubleValue();
-        tick->setRange (start, end);
+        const auto boundedEnd = end > 0.0 ? std::min (end, tick->getSourceLengthInSec()) : tick->getSourceLengthInSec();
+        tick->setRange (std::clamp (start, 0.0, boundedEnd), boundedEnd);
         tick->setGain (gain);
         return tick;
     }
@@ -539,13 +544,65 @@ public:
         return input != nullptr && storeImportedTick (std::unique_ptr<Tick> (ticksHolder.importAudioStream (name, std::move (input))), beat, replaceId);
     }
 
-#define INFO_FILE_NAME "Info.xml"
+    struct PresetInfo
+    {
+        juce::String name;
+        juce::String uuid;
+        std::optional<Transport> transport;
+    };
+
+    juce::String getPresetName() const { return presetName.get(); }
+    juce::String getPresetId() const { return presetHash; }
+
+    static std::optional<PresetInfo> inspectArchive (juce::ZipFile& archive)
+    {
+        const auto tree = readArchiveInfo (archive);
+        if (! tree.isValid())
+            return std::nullopt;
+
+        PresetInfo info;
+        info.name = tree.getProperty (IDs::presetName);
+        info.uuid = tree.getProperty (IDs::uuid);
+        if (const auto time = tree.getChildWithName (IDs::TRANSPORT); time.isValid())
+        {
+            Transport transportData;
+            transportData.bpm = time.getProperty (IDs::bpm, transportData.bpm);
+            transportData.numerator = time.getProperty (IDs::numerator, transportData.numerator);
+            transportData.denominator = time.getProperty (IDs::denumerator, transportData.denominator);
+            info.transport = transportData;
+        }
+        return info;
+    }
+
+    bool loadPreset (const juce::File& file)
+    {
+        juce::ZipFile archive (file);
+        return loadFromArchive (archive, ticksHolder, true);
+    }
+
+    bool savePreset (const juce::File& file, bool discardTransport)
+    {
+        juce::TemporaryFile temporary (file);
+        const auto oldName = presetName.get();
+        presetName = file.getFileNameWithoutExtension();
+        bool saved = false;
+        {
+            juce::FileOutputStream stream (temporary.getFile());
+            saved = stream.openedOk() && saveToArchive (stream, ticksHolder, discardTransport)
+                    && stream.getStatus().wasOk();
+        }
+        if (saved && temporary.overwriteTargetFileWithTemporary())
+            return true;
+
+        presetName = oldName;
+        return false;
+    }
 
     // Tick uses existing standards
     // The settings are basically and XML
     // And each sample (tick) is a 32bit/44.1khz mono WAVE
     // with metadata for start/end and name.
-    void saveToArchive (juce::OutputStream& streamToWrite, TicksHolder& ticks, const bool discardTransport = false, const bool isPreset = true)
+    bool saveToArchive (juce::OutputStream& streamToWrite, TicksHolder& ticks, const bool discardTransport = false, const bool isPreset = true)
     {
         auto stateToStore = state.createCopy();
         if (discardTransport)
@@ -583,54 +640,47 @@ public:
         xml->writeTo (stream);
         juce::ZipFile::Builder builder;
         auto inputStream = new juce::MemoryInputStream (stream.getData(), stream.getDataSize(), false);
-        builder.addEntry (inputStream, 5, INFO_FILE_NAME, juce::Time::getCurrentTime());
+        builder.addEntry (inputStream, 5, "Info.xml", juce::Time::getCurrentTime());
         for (size_t i = 0; i < ticks.getNumOfTicks(); i++)
         {
             builder.addEntry (ticks.getTickAsWave ((int) i), 5, juce::String (i) + ".wav", juce::Time::getCurrentTime());
         }
-        // TODO: make this async?
-        double progress = 0.0;
-        builder.writeToStream (streamToWrite, &progress);
-        while (progress < 1.0)
-            ;
+        const auto success = builder.writeToStream (streamToWrite, nullptr);
         streamToWrite.flush();
+        return success;
     }
 
-    void loadFromArchive (juce::ZipFile& archive, TicksHolder& ticks, const bool /*isPreset*/)
+    bool loadFromArchive (juce::ZipFile& archive, TicksHolder& ticks, bool /*isPreset*/)
     {
-        if (archive.getNumEntries() == 0)
+        const auto tree = readArchiveInfo (archive);
+        if (! tree.isValid())
+            return false;
+
+        const auto count = static_cast<int> (tree.getProperty (IDs::numOfTicks, 0));
+        if (count < 0 || count >= archive.getNumEntries())
+            return false;
+
+        for (auto child : tree)
+            if (child.hasType (IDs::BEAT) && ! juce::isPositiveAndBelow (static_cast<int> (child.getProperty (IDs::index, -1)), kMaxBeatAssignments))
+                return false;
+
+        std::vector<std::unique_ptr<Tick>> decoded;
+        for (auto i = 0; i < count; ++i)
         {
-            jassertfalse;
-            return;
+            const auto index = archive.getIndexOfFileName (juce::String (i) + ".wav");
+            const auto* entry = archive.getEntry (index);
+            if (entry == nullptr || entry->uncompressedSize > 1024 * 1024)
+                return false;
+            auto tick = ticks.createTickFromWave (archive.createStreamForEntry (index));
+            if (tick == nullptr)
+                return false;
+            decoded.push_back (std::move (tick));
         }
 
-        const int xmlIdx = archive.getIndexOfFileName (INFO_FILE_NAME);
-        if (xmlIdx == -1 && archive.getEntry (xmlIdx)->uncompressedSize > 512 * 1000)
-        {
-            jassertfalse;
-            return;
-        };
-
-        auto data = std::unique_ptr<juce::InputStream> (archive.createStreamForEntry (0));
-        const auto stateDataToLoad = juce::ValueTree::fromXml (data->readString());
-
-        const juce::String unverifiedUuid = stateDataToLoad.getProperty (IDs::uuid);
-        if (unverifiedUuid.isEmpty())
-            state.setProperty (IDs::uuid, juce::Uuid().toDashedString(), nullptr);
-        else
-            presetHash = unverifiedUuid;
-
-        load (stateDataToLoad);
-        // this might happen if it was made by a user with macOS compress that adds additional data!
-        jassert (numOfTicks.get() == archive.getNumEntries() - 1);
-
-        std::vector<std::unique_ptr<Tick>> ticksToAdd;
-        for (auto i = 1; i <= numOfTicks.get(); i++)
-        {
-            ticksToAdd.push_back (std::unique_ptr<Tick> (ticks.createTickFromWave (archive.createStreamForEntry (i))));
-        }
-        ticks.addTicks (std::move (ticksToAdd), samplerate);
+        load (tree);
+        ticks.addTicks (std::move (decoded), samplerate);
         isDirty.store (false);
+        return true;
     }
 
     TickSettings (TicksHolder& holder) : ticksHolder (holder)
@@ -760,6 +810,21 @@ public:
     std::atomic_bool isDirty { false };
 
 private:
+    static juce::ValueTree readArchiveInfo (juce::ZipFile& archive)
+    {
+        const auto index = archive.getIndexOfFileName ("Info.xml");
+        const auto* entry = archive.getEntry (index);
+        if (entry == nullptr || entry->uncompressedSize > 512 * 1000)
+            return {};
+
+        const std::unique_ptr<juce::InputStream> stream (archive.createStreamForEntry (index));
+        if (stream == nullptr)
+            return {};
+
+        const auto tree = juce::ValueTree::fromXml (stream->readString());
+        return tree.hasType (IDs::TICK_SETTINGS) ? tree : juce::ValueTree {};
+    }
+
     bool storeImportedTick (std::unique_ptr<Tick> tick, int beat, uint64_t replaceId)
     {
         if (tick == nullptr)

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "PluginProcessor.h"
+#include "model/JuceState.h"
 
 namespace jux
 {
@@ -12,7 +12,7 @@ class TopBar;
 class PresetsView : public juce::Component, private juce::ChangeListener
 {
 public:
-    PresetsView (TickSettings& state, TicksHolder& ticksRef);
+    PresetsView (TickSettings&);
     ~PresetsView() override;
 
     void paint (juce::Graphics&) override;
@@ -23,21 +23,21 @@ public:
     const juce::File& getCurrentRoot() const;
     juce::File getFileForIndex (int) const;
     void savePreset (juce::File, bool discardTransport);
+    void updatePresetName (const juce::String&);
     std::function<void()> onClose;
 
 private:
     TickSettings& state;
-    TicksHolder& ticks;
 
     std::unique_ptr<juce::DirectoryContentsList> directoryContents;
     struct PresetData
     {
-        bool isFolder;
-        bool containsTime;
+        bool isFolder = false;
+        bool containsTime = false;
         juce::String name;
-        float bpm;
+        float bpm = 0.0f;
         juce::String uuid;
-        int numerator, denumerator;
+        int numerator = 0, denumerator = 0;
         juce::DirectoryContentsList::FileInfo info;
     };
 

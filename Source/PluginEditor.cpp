@@ -185,7 +185,7 @@ TickAudioProcessorEditor::TickAudioProcessorEditor (TickAudioProcessor& p)
 
     topBar.leftButton.setAccessible (false);
     topBar.rightButton.setAccessible (false);
-    topBar.centerLabel.getTextValue().referTo (state.presetName.getPropertyAsValue());
+    topBar.centerLabel.setText (state.getPresetName(), dontSendNotification);
     topBar.centerLabel.onClick = [this]
     { showPresets (! presetsAreShowing); };
     addAndMakeVisible (topBar);
@@ -210,7 +210,7 @@ TickAudioProcessorEditor::TickAudioProcessorEditor (TickAudioProcessor& p)
     };
     mainArea.addAndMakeVisible (*performView);
 
-    presetsView.reset (new PresetsView (tickProcessor.getState(), tickProcessor.getTicks()));
+    presetsView = std::make_unique<PresetsView> (state);
     presetsView->onClose = [this]
     { showPresets (false); };
     addAndMakeVisible (*presetsView);
@@ -456,7 +456,11 @@ void TickAudioProcessorEditor::showPresets (bool showing)
 
 void TickAudioProcessorEditor::timerCallback()
 {
-    const auto transport = tickProcessor.getState().getTransport();
+    const auto& model = tickProcessor.getState();
+    const auto transport = model.getTransport();
+    const auto presetName = model.getPresetName();
+    topBar.centerLabel.setText (presetName, dontSendNotification);
+    presetsView->updatePresetName (presetName);
     const auto useHostTransport = transport.useHost;
     const auto preCount = transport.preCount;
     performView->update (tickProcessor.getCurrentBeatPos(), transport.isPlaying);

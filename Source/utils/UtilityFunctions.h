@@ -19,8 +19,6 @@ struct TickUtils
 {
     static const char* kPresetExtension;
 
-    static String getPresetHash (InputStream& presetZip);
-
     static void setDrawableFromSVG (DrawableButton*, Drawable* baseImage);
 
     // Windows and Android makes it hard embedding folders into build.
@@ -90,7 +88,7 @@ struct TickUtils
         return String::formatted ("%d|%d|%03d", bar, beat, ticks);
     }
 
-    static bool isValidPreset (const juce::File& file, bool deep = false);
+    static bool isValidPreset (const juce::File& file);
 
     static File getUserFolder();
 

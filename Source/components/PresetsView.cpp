@@ -90,14 +90,14 @@ static void deleteFileCallback (int modalResult, PresetsView* view, juce::Compon
     }
 }
 
-PresetsView::PresetsView (TickSettings& stateRef, TicksHolder& ticksRef)
-    : state (stateRef), ticks (ticksRef), timesliceThread ("PresetScannerThread"), presetModel (*this), fileChooser ("Import Preset", juce::File::getSpecialLocation (juce::File::userDocumentsDirectory), "*" + juce::String (TickUtils::kPresetExtension), TickUtils::usePlatformDialog()
+PresetsView::PresetsView (TickSettings& stateRef)
+    : state (stateRef), timesliceThread ("PresetScannerThread"), presetModel (*this), fileChooser ("Import Preset", juce::File::getSpecialLocation (juce::File::userDocumentsDirectory), "*" + juce::String (TickUtils::kPresetExtension), TickUtils::usePlatformDialog()
 #if JUCE_IOS
-                                                                                                                                                                                                                                                                 ,
-                                                                                                                     false,
-                                                                                                                     getTopLevelComponent() // AUv3 Sandbox requirement
+                                                                                                                                                                                                                                               ,
+                                                                                                   false,
+                                                                                                   getTopLevelComponent() // AUv3 Sandbox requirement
 #endif
-                                                                                                        )
+                                                                                      )
 {
     using namespace juce;
 
@@ -116,7 +116,6 @@ PresetsView::PresetsView (TickSettings& stateRef, TicksHolder& ticksRef)
         };
         topBar->centerLabel.isOpen = true;
         topBar->centerLabel.setColour (juce::Label::textColourId, TickLookAndFeel::Colours::mint);
-        topBar->centerLabel.getTextValue().referTo (state.presetName.getPropertyAsValue());
         topBar->centerLabel.onClick = [this]
         {
             if (onClose)
@@ -138,13 +137,14 @@ PresetsView::PresetsView (TickSettings& stateRef, TicksHolder& ticksRef)
             menu.addItem ("Create Empty Preset", [this] {
                 state.clear();
             });
-            menu.addItem ("Save as...", [this] {
-                const auto fileToSave = directoryContents->getDirectory().getChildFile (state.presetName.get() + TickUtils::kPresetExtension);
+            menu.addItem ("Save as...", [this]
+                          {
+                const auto fileToSave = directoryContents->getDirectory().getChildFile (state.getPresetName() + TickUtils::kPresetExtension);
                 auto* aw = new DialogComponent ("Save Preset",
                                                 juce::String(),
                                                 this);
                 aw->addTextEditor ("PresetNameInput", fileToSave.getFileNameWithoutExtension(), juce::String(), false);
-                aw->addToggle ("keepTransport", "Include Tempo & Meter Data", ! state.useHostTransport.get());
+                aw->addToggle ("keepTransport", "Include Tempo & Meter Data", ! state.getTransport().useHost);
                 aw->addButton (TRANS ("Save"), 1, juce::KeyPress (juce::KeyPress::returnKey));
                 aw->addButton (TRANS ("Cancel"), 0, juce::KeyPress (juce::KeyPress::escapeKey));
                 setDialogBounds (*aw, getLocalBounds());
@@ -158,42 +158,40 @@ PresetsView::PresetsView (TickSettings& stateRef, TicksHolder& ticksRef)
                                                                                         juce::Component::SafePointer<DialogComponent> (aw)),
                                              true);
                     }
-                });
-            });
+                }); });
 #if JUCE_IOS || JUCE_ANDROID
-                menu.addItem ("Import...", TickUtils::canImport(), false, [this] {
-                    fileChooser.launchAsync (FileBrowserComponent::FileChooserFlags::openMode | FileBrowserComponent::FileChooserFlags::canSelectFiles,
-                                             [this] (const FileChooser& chooser) {
-                                                 if (! chooser.getURLResult().isEmpty())
-                                                 {
+            menu.addItem ("Import...", TickUtils::canImport(), false, [this]
+                          { fileChooser.launchAsync (FileBrowserComponent::FileChooserFlags::openMode | FileBrowserComponent::FileChooserFlags::canSelectFiles,
+                                                     [this] (const FileChooser& chooser)
+                                                     {
+                                                         if (! chooser.getURLResult().isEmpty())
+                                                         {
 #if JUCE_ANDROID
-                                                     auto stream = AndroidDocument::fromDocument (chooser.getURLResult()).createInputStream();
+                                                             auto stream = AndroidDocument::fromDocument (chooser.getURLResult()).createInputStream();
 #else
                                                      auto stream (
                                                          chooser.getURLResult().createInputStream (
                                                              URL::InputStreamOptions (
                                                                  URL::ParameterHandling::inAddress)));
 #endif
-                                                     jassert (stream != nullptr);
-                                                     FileOutputStream output (
-                                                         TickUtils::getUserFolder().getChildFile (
-                                                             chooser.getURLResult().getFileName()));
-                                                     if (output.openedOk())
-                                                     {
-                                                         output.setPosition (0);
-                                                         output.truncate();
-                                                         output.writeFromInputStream (*stream,
-                                                                                      1024 * 512);
-                                                         output.flush();
-                                                     }
-                                                     if (TickUtils::isValidPreset (output.getFile(),
-                                                                                   true))
-                                                         refresh();
-                                                     else
-                                                         output.getFile().deleteFile();
-                                                 }
-                                             });
-                });
+                                                             jassert (stream != nullptr);
+                                                             FileOutputStream output (
+                                                                 TickUtils::getUserFolder().getChildFile (
+                                                                     chooser.getURLResult().getFileName()));
+                                                             if (output.openedOk())
+                                                             {
+                                                                 output.setPosition (0);
+                                                                 output.truncate();
+                                                                 output.writeFromInputStream (*stream,
+                                                                                              1024 * 512);
+                                                                 output.flush();
+                                                             }
+                                                             if (TickUtils::isValidPreset (output.getFile()))
+                                                                 refresh();
+                                                             else
+                                                                 output.getFile().deleteFile();
+                                                         }
+                                                     }); });
 #else
             String fileManagerName;
 #if JUCE_MAC
@@ -379,18 +377,19 @@ void PresetsView::renamePreset (juce::File& file, const juce::String& newName, c
 
 void PresetsView::loadPreset (juce::File presetFile)
 {
-    juce::ZipFile preset (new juce::FileInputStream (presetFile), true);
-    state.loadFromArchive (preset, ticks, true);
+    if (! state.loadPreset (presetFile))
+        juce::NativeMessageBox::showMessageBoxAsync (juce::AlertWindow::WarningIcon, "Loading Failed", "Cannot read this preset.");
 }
 
 void PresetsView::savePreset (juce::File presetNameToSave, const bool discardTransport)
 {
-    state.presetName = presetNameToSave.getFileNameWithoutExtension();
-    juce::FileOutputStream outStream (presetNameToSave);
-    if (outStream.openedOk())
-        state.saveToArchive (outStream, ticks, discardTransport);
-    else
+    if (! state.savePreset (presetNameToSave, discardTransport))
         juce::NativeMessageBox::showMessageBoxAsync (juce::AlertWindow::WarningIcon, "Saving Failed", "Cannot write preset!\nMake sure permissions are correct.");
+}
+
+void PresetsView::updatePresetName (const juce::String& name)
+{
+    topBar->centerLabel.setText (name, juce::dontSendNotification);
 }
 
 void PresetsView::paint (juce::Graphics& g)
@@ -583,28 +582,18 @@ void PresetsView::queryPreset (juce::File fileToQuery, PresetData& dataToFill)
     jassert (fileToQuery.existsAsFile());
 
     ZipFile archive (fileToQuery);
-    const auto idx = archive.getIndexOfFileName (INFO_FILE_NAME);
-    if (idx >= 0)
+    dataToFill.name = fileToQuery.getFileNameWithoutExtension();
+    dataToFill.uuid.clear();
+    if (const auto info = TickSettings::inspectArchive (archive))
     {
-        if (archive.getEntry (idx)->uncompressedSize > 512 * 1000)
+        dataToFill.name = info->name;
+        dataToFill.uuid = info->uuid;
+        if (info->transport)
         {
-            // Too big preset?!?
-            jassertfalse;
-        }
-        else
-        {
-            auto data = std::unique_ptr<InputStream> (archive.createStreamForEntry (idx));
-            const auto stateDataToLoad = ValueTree::fromXml (data->readString());
-            dataToFill.name = stateDataToLoad.getProperty (IDs::presetName);
-            auto transport = stateDataToLoad.getChildWithName (IDs::TRANSPORT);
-            dataToFill.uuid = stateDataToLoad.getProperty (IDs::uuid);
-            if (transport.isValid())
-            {
-                dataToFill.containsTime = true;
-                dataToFill.bpm = transport.getProperty (IDs::bpm, -1);
-                dataToFill.numerator = transport.getProperty (IDs::numerator, -1);
-                dataToFill.denumerator = transport.getProperty (IDs::denumerator, -1);
-            }
+            dataToFill.containsTime = true;
+            dataToFill.bpm = info->transport->bpm;
+            dataToFill.numerator = info->transport->numerator;
+            dataToFill.denumerator = info->transport->denominator;
         }
     }
 }
@@ -617,7 +606,7 @@ void PresetsView::PresetView::paint (juce::Graphics& g)
     auto image = juce::Drawable::createFromImageData (data.isFolder ? BinaryData::folder_open24px_svg : BinaryData::metro_tick_icon_svg, data.isFolder ? BinaryData::folder_open24px_svgSize : BinaryData::metro_tick_icon_svgSize);
 
     moreOptions.setToggleState (isSelected, juce::dontSendNotification);
-    const auto isCurrent = presetsView->state.presetHash == data.uuid;
+    const auto isCurrent = presetsView->state.getPresetId() == data.uuid;
 
     if (isSelected)
         g.fillAll (isCurrent ? TickLookAndFeel::Colours::mint : juce::Colours::white);
