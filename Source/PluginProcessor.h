@@ -11,7 +11,6 @@
 #pragma once
 
 #include <JuceHeader.h>
-#include "../libsamplerate/src/samplerate.h"
 
 #include "model/AbletonLink.h"
 #include "model/JuceState.h"
@@ -19,7 +18,7 @@
 //==============================================================================
 /**
 */
-class TickAudioProcessor : public juce::AudioProcessor
+class TickAudioProcessor : public juce::AudioProcessor, private juce::Timer
 {
 public:
     //==============================================================================
@@ -61,8 +60,6 @@ public:
     void getStateInformation (juce::MemoryBlock& destData) override;
     void setStateInformation (const void* data, int sizeInBytes) override;
 
-    bool isHostSyncSupported();
-
     struct PlaybackStatus
     {
         juce::AudioPlayHead::PositionInfo position;
@@ -70,9 +67,7 @@ public:
     };
 
     PlaybackStatus getPlaybackStatus() const;
-    TicksHolder& getTicks() { return ticks; }
-    TickSettings& getState() { return settings; }
-
+    TickSettings& getModel() { return settings; }
     juce::AudioProcessorValueTreeState& getAPVTS() { return parameters; }
 
     void setExternalProps (juce::PropertySet* s);
@@ -80,21 +75,33 @@ public:
 #if JUCE_IOS
     AbletonLink m_link;
 #endif
+
 private:
-    void publishPlaybackStatus();
+    bool isHostSyncSupported() const;
+    void timerCallback() override;
+
+    struct PlaybackUpdate
+    {
+        PlaybackStatus status;
+        TickSettings::Transport requested;
+        std::optional<float> bpm;
+        std::optional<juce::AudioPlayHead::TimeSignature> meter;
+        std::optional<bool> playing;
+        uint64_t sequence = 0;
+    };
+
+    void publishPlaybackStatus (PlaybackUpdate&);
+    void renderTicks (juce::AudioBuffer<float>&, const juce::AudioPlayHead::TimeSignature&, double bpm, const TickSettings::Transport&, PlaybackUpdate&);
+
+    TickSettings settings;
+    std::recursive_mutex sessionMutex;
     juce::AudioPlayHead::PositionInfo playheadPosition;
     mutable juce::SpinLock playbackStatusLock;
-    PlaybackStatus latestPlayback;
-
-    void handlePreCount (double inputPPQ);
-    double ppqEndVal;
-
-    // audio samples bank
-    TicksHolder ticks;
-
-    // programmable assignment of samples per beat.
-    // hard-coded to support upto 64.
-    TickSettings settings;
+    PlaybackUpdate latestPlayback;
+    uint64_t lastFeedbackSequence = 0;
+    bool internalPlaying = false;
+    float internalTempo = 120.0f;
+    uint64_t playRevision = 0, tempoRevision = 0, syncRevision = 0;
 
     struct TickState
     {
@@ -103,10 +110,7 @@ private:
         int tickStartPosition = 0;
         int beat = 0;
         float beatGain = 1.0f;
-        double beatPos = 0;
         juce::AudioSampleBuffer sample;
-        float* refer[1];
-        bool isClear = true;
 
         void fillTickSample (juce::AudioBuffer<float>& bufferToFill);
         void addTickSample (juce::AudioBuffer<float>& bufferToFill, int startPos, int endPos);
@@ -116,7 +120,6 @@ private:
     juce::IIRFilter lpfFilter;
     //==============================================================================
     // Parameters
-    std::atomic<float> tickMultiplier {1.0f};
     std::atomic<float>* filterCutoff;
     std::atomic<float>* masterGain;
     juce::AudioProcessorValueTreeState parameters;

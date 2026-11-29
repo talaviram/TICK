@@ -28,7 +28,7 @@ TickAudioProcessorEditor::TickAudioProcessorEditor (TickAudioProcessor& p)
     TickSplash::didShowSplashOnce = true;
 #endif
     initAppProperties();
-    auto& state = tickProcessor.getState();
+    auto& state = tickProcessor.getModel();
     background.setBufferedToImage (true);
     addAndMakeVisible (background);
     juce::LookAndFeel::setDefaultLookAndFeel (&lookAndFeel);
@@ -91,9 +91,9 @@ TickAudioProcessorEditor::TickAudioProcessorEditor (TickAudioProcessor& p)
         slider->slider.setScrollWheelEnabled (false);
         PopupMenu settings;
         settings.addSectionHeader ("Sync");
-        const auto transport = tickProcessor.getState().getTransport();
+        const auto transport = tickProcessor.getModel().getTransport();
         settings.addItem ("Internal", true, ! transport.useHost, [this]
-                          { tickProcessor.getState().setHostSync (false); });
+                          { tickProcessor.getModel().setHostSync (false); });
         const bool canExternal =
 #if JUCE_DEBUG
             true
@@ -102,7 +102,7 @@ TickAudioProcessorEditor::TickAudioProcessorEditor (TickAudioProcessor& p)
 #endif
             ;
         settings.addItem ("External (Host)", canExternal, transport.useHost, [this]
-                          { tickProcessor.getState().setHostSync (true); });
+                          { tickProcessor.getModel().setHostSync (true); });
 #if JUCE_IOS
         settings.addItem ("Ableton Link..", true, tickProcessor.m_link.isLinkConnected(), [this]
                           { tickProcessor.m_link.showSettings (settingsButton, nullptr); });
@@ -113,23 +113,23 @@ TickAudioProcessorEditor::TickAudioProcessorEditor (TickAudioProcessor& p)
         {
             const auto label = bars == 0 ? String ("Off") : String (bars) + "BAR";
             preCountMenu.addItem (label, true, transport.preCount == bars, [this, bars]
-                                  { tickProcessor.getState().setPreCount (bars); });
+                                  { tickProcessor.getModel().setPreCount (bars); });
         }
         settings.addSubMenu ("Pre-Count", preCountMenu, ! transport.useHost);
 
         PopupMenu viewSubMenu;
-        const auto display = tickProcessor.getState().getDisplay();
+        const auto display = tickProcessor.getModel().getDisplay();
         viewSubMenu.addItem ("Always Show Waveform", true, display.showWaveform, [this]
                              {
-            auto& model = tickProcessor.getState();
+            auto& model = tickProcessor.getModel();
             model.setShowWaveform (! model.getDisplay().showWaveform); });
         viewSubMenu.addItem ("Show Beat Number", true, display.showBeatNumber, [this]
                              {
-            auto& model = tickProcessor.getState();
+            auto& model = tickProcessor.getModel();
             model.setShowBeatNumber (! model.getDisplay().showBeatNumber); });
         viewSubMenu.addItem ("Vertical Layout", true, display.vertical, [this]
                              {
-            auto& model = tickProcessor.getState();
+            auto& model = tickProcessor.getModel();
             model.setVerticalLayout (! model.getDisplay().vertical);
             performView->resized(); });
         settings.addSubMenu ("View", viewSubMenu);
@@ -195,7 +195,7 @@ TickAudioProcessorEditor::TickAudioProcessorEditor (TickAudioProcessor& p)
 
     bottomBar.transportButton.onClick = [this]
     {
-        tickProcessor.getState().setPlaying (bottomBar.transportButton.getToggleState());
+        tickProcessor.getModel().setPlaying (bottomBar.transportButton.getToggleState());
     };
 
     performView = std::make_unique<PerformView> (state, *samplesPaint);
@@ -311,7 +311,7 @@ void TickAudioProcessorEditor::resized()
     removeChildComponent (&bottomBar);
 
 #if JUCE_WINDOWS || JUCE_MAC || JUCE_LINUX
-    tickProcessor.getState().setWindowSize ({ getWidth(), getHeight() });
+    tickProcessor.getModel().setWindowSize ({ getWidth(), getHeight() });
 #endif
     auto safeArea = Desktop::getInstance().getDisplays().getPrimaryDisplay()->safeAreaInsets;
     constexpr auto notchSafeSides = 32; // we are always being safe...
@@ -362,7 +362,7 @@ void TickAudioProcessorEditor::resized()
 
 bool TickAudioProcessorEditor::keyPressed (const juce::KeyPress& key)
 {
-    auto& model = tickProcessor.getState();
+    auto& model = tickProcessor.getModel();
     const auto transport = model.getTransport();
     if (tickProcessor.wrapperType == AudioProcessor::wrapperType_Standalone && ! transport.useHost)
     {
@@ -456,7 +456,7 @@ void TickAudioProcessorEditor::showPresets (bool showing)
 
 void TickAudioProcessorEditor::timerCallback()
 {
-    const auto& model = tickProcessor.getState();
+    const auto& model = tickProcessor.getModel();
     const auto transport = model.getTransport();
     const auto playback = tickProcessor.getPlaybackStatus();
     const auto presetName = model.getPresetName();

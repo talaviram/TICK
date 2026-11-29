@@ -50,7 +50,7 @@ public:
     {
         g.setColour (juce::Colours::green);
         g.drawFittedText (juce::String (tickProcessor.getSampleRate()), getLocalBounds(), juce::Justification::bottom, 1);
-        if (tickProcessor.getState().isDirty)
+        if (tickProcessor.getModel().isDirty())
         {
             g.setColour (juce::Colours::red);
             g.drawFittedText ("DIRTY", getLocalBounds(), juce::Justification::centred, 1);

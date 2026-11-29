@@ -1,3 +1,3 @@
 #pragma once
 
-#include "LegacyJuceState.h"
+#include "MetronomeSettings.h"
