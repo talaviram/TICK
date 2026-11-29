@@ -1,4 +1,3 @@
-import xml.etree.ElementTree as ET
 import plistlib
 import pathlib
 import sys
@@ -39,17 +38,9 @@ def patch_packages(file_name, version_string):
         plistlib.dump(modified_plist, fp)
 
 
-def get_version_from_jucer(file_name):
-    tree = ET.parse(file_name)
-    root = tree.getroot()
-    return root.attrib["version"]
-
-
 def main():
     root_path = str(sys.argv[1])
-    version_string = get_version_from_jucer(
-        pathlib.Path(root_path).joinpath("TICK.jucer")
-    )
+    version_string = pathlib.Path(root_path, "VERSION.txt").read_text(encoding="utf-8").strip()
     innosetup_line_to_patch = get_lines_for_string(
         pathlib.Path(root_path).joinpath("Installer/tick_installer.iss"),
         "#define MyAppVersion",
