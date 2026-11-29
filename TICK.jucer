@@ -192,6 +192,7 @@
         <FILE id="TsIdHD" name="StateIDs.h" compile="0" resource="0" file="Source/model/StateIDs.h"/>
         <FILE id="MtStHD" name="MetronomeSettings.h" compile="0" resource="0" file="Source/model/MetronomeSettings.h"/>
         <FILE id="JcStCp" name="JuceState.cpp" compile="1" resource="0" file="Source/model/JuceState.cpp"/>
+        <FILE id="PrArCp" name="PresetArchive.cpp" compile="1" resource="0" file="Source/model/PresetArchive.cpp"/>
         <FILE id="bhaPy3" name="JuceState.h" compile="0" resource="0" file="Source/model/JuceState.h"/>
         <FILE id="h1fDHG" name="TapModel.cpp" compile="1" resource="0" file="Source/model/TapModel.cpp"/>
         <FILE id="wCFZud" name="TapModel.h" compile="0" resource="0" file="Source/model/TapModel.h"/>

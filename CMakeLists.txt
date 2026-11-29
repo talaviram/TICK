@@ -175,6 +175,7 @@ target_sources(TICK
     Source/model/StateIDs.h
     Source/model/MetronomeSettings.h
     Source/model/JuceState.cpp
+    Source/model/PresetArchive.cpp
     Source/model/JuceState.h
     Source/model/TapModel.h
     Source/model/TapModel.cpp
