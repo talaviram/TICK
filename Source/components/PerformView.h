@@ -10,7 +10,7 @@
 
 #pragma once
 
-#include "model/JuceState.h"
+#include "model/LegacyJuceState.h"
 #include "model/TapModel.h"
 
 class EditBeatView;

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "model/JuceState.h"
+#include "model/LegacyJuceState.h"
 
 class SamplesPaint
     : public juce::ChangeBroadcaster,

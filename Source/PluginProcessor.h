@@ -14,7 +14,7 @@
 #include "../libsamplerate/src/samplerate.h"
 
 #include "model/AbletonLink.h"
-#include "model/JuceState.h"
+#include "model/LegacyJuceState.h"
 
 //==============================================================================
 /**

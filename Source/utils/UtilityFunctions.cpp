@@ -10,7 +10,7 @@
 
 #include "UtilityFunctions.h"
 #include "components/LookAndFeel.h"
-#include "model/JuceState.h"
+#include "model/LegacyJuceState.h"
 
 const char* TickUtils::kPresetExtension = ".tickpreset";
 
