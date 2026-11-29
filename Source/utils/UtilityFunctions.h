@@ -72,18 +72,18 @@ struct TickUtils
     // if possible
     static String generateTimecodeDisplay (const AudioPlayHead::PositionInfo& pos)
     {
-        const auto quarterNotes = pos.getPpqPosition().orFallback(0.0);
-        const auto ts = pos.getTimeSignature().orFallback (AudioPlayHead::TimeSignature({0,0}));
+        const auto quarterNotes = pos.getPpqPosition().orFallback (0.0);
+        const auto ts = pos.getTimeSignature().orFallback (AudioPlayHead::TimeSignature ({ 0, 0 }));
         const auto maybeBar = pos.getBarCount();
         const auto numerator = ts.numerator;
         const auto denominator = ts.denominator;
-        if (numerator == 0 || denominator == 0)
+        if (numerator <= 0 || denominator <= 0 || ! std::isfinite (quarterNotes))
             return "1|1|000";
 
-        const auto quarterNotesPerBar = (numerator * 4 / denominator);
-        const auto beats = (fmod (quarterNotes - pos.getPpqPositionOfLastBarStart().orFallback(0), quarterNotesPerBar) / quarterNotesPerBar) * numerator;
+        const auto quarterNotesPerBar = numerator * 4.0 / denominator;
+        const auto beats = (fmod (quarterNotes - pos.getPpqPositionOfLastBarStart().orFallback (0), quarterNotesPerBar) / quarterNotesPerBar) * numerator;
 
-        const auto bar = maybeBar.orFallback (((int) quarterNotes) / quarterNotesPerBar + 1);
+        const auto bar = static_cast<int> (maybeBar.orFallback (static_cast<int64> (quarterNotes / quarterNotesPerBar) + 1));
         const auto beat = ((int) beats) + 1;
         const auto ticks = ((int) (fmod (beats, 1.0) * 960.0 + 0.5));
 
