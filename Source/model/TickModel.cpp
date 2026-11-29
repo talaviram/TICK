@@ -11,9 +11,11 @@
 #include "TickModel.h"
 
 #include "../libsamplerate/src/samplerate.h"
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <cstring>
+#include <utility>
 
 static const auto maxSamples = 2.0 * BASE_SAMPLERATE;
 
@@ -26,6 +28,7 @@ Tick::Tick (const char* tickName, const float* const* audioToSave, const int num
     const auto resampleRatio = BASE_SAMPLERATE / sampleRate;
     numOfTickSamples = static_cast<size_t> (fmin (round (samplesToRead * resampleRatio), maxSamples));
 
+    endPosInSec = getSourceLengthInSec();
     sample = std::make_unique<float[]> (numOfTickSamples); // this also zeros out samples.
     auto summing_buffer = std::make_unique<float[]> (numOfTickSamples);
     const auto gainFactor = 1.0f / numOfChannels;
@@ -48,6 +51,11 @@ Tick::Tick (const char* tickName, const float* const* audioToSave, const int num
     }
 }
 
+Tick::Tick (const float* const* source, int length, int channels, double rate)
+    : Tick ("", source, length, channels, rate)
+{
+}
+
 std::string Tick::getName() const
 {
     return name;
@@ -68,11 +76,12 @@ void Tick::mono_resample (const float* src, float* dst, double ratio, const size
 
 int Tick::getLengthInSamples() const
 {
-    auto numSamples = resampled ? numOfResampledSamples : getSourceLengthInSamples();
-    if (endPosInSec > 0)
-        return std::min<int> ((int) round ((endPosInSec - startPosInSec) * getSampleRate()), numSamples);
-    else
-        return numSamples;
+    const auto capacity = resampled ? numOfResampledSamples : getSourceLengthInSamples();
+    if (endPosInSec <= 0.0)
+        return capacity;
+    const auto start = std::clamp (static_cast<int> (round (startPosInSec * getSampleRate())), 0, capacity);
+    const auto end = std::clamp (static_cast<int> (round (endPosInSec * getSampleRate())), start, capacity);
+    return end - start;
 }
 
 int Tick::getSourceLengthInSamples() const
@@ -87,6 +96,7 @@ double Tick::getSourceLengthInSec() const
 
 void Tick::setSampleRate (double newSampleRate)
 {
+    lastSampleRate = newSampleRate;
     const auto newRatio = newSampleRate / BASE_SAMPLERATE;
     numOfResampledSamples = 0;
     resampled.reset();
@@ -106,14 +116,23 @@ double Tick::getSampleRate() const
 
 float* Tick::getTickAudioBuffer()
 {
+    return const_cast<float*> (std::as_const (*this).getTickAudioBuffer());
+}
+
+const float* Tick::getTickAudioBuffer() const
+{
     const auto startPos = (int) round (getSampleRate() * startPosInSec);
     if (resampled)
-        return &resampled.get()[startPos];
-    else
-        return &getTickSource()[startPos];
+        return resampled.get() + startPos;
+    return sample.get() + startPos;
 }
 
 float* Tick::getTickSource()
+{
+    return sample.get();
+}
+
+const float* Tick::getTickSource() const
 {
     return sample.get();
 }

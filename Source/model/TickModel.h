@@ -56,6 +56,7 @@ struct Tick
 public:
     /* Constructor for tick. */
     Tick (const char* name, const float* const* audioToSave, int numOfSamples, int numOfChannels = 1, double sampleRate = BASE_SAMPLERATE);
+    Tick (const float* const* audioToSave, int numOfSamples, int numOfChannels, double sampleRate);
 
     std::string getName() const;
     uint64_t getIdentity() const { return identity; }
@@ -67,6 +68,7 @@ public:
        If range is set, this will point from the start pos sample.
      */
     float* getTickAudioBuffer();
+    const float* getTickAudioBuffer() const;
     /* Returns length in samples.
        If range is set, length will be based on end pos.
      */
@@ -75,6 +77,7 @@ public:
     /* Returns base stored data in 44.1khz
      */
     float* getTickSource();
+    const float* getTickSource() const;
 
     int getSourceLengthInSamples() const;
     double getSourceLengthInSec() const;
