@@ -16,40 +16,7 @@
 #include <algorithm>
 #include <optional>
 
-namespace IDs
-{
-#define DECLARE_ID(name) const juce::Identifier name (#name);
-
-    DECLARE_ID (TICK_SETTINGS)
-
-    DECLARE_ID (presetName)
-    DECLARE_ID (uuid)
-
-    DECLARE_ID (viewSize)
-
-    DECLARE_ID (useHostTransport)
-    DECLARE_ID (filterCutoff)
-    DECLARE_ID (masterGain)
-    DECLARE_ID (showWaveform)
-    DECLARE_ID (showBeatNumber)
-    DECLARE_ID (isVertical)
-
-    DECLARE_ID (BEAT)
-    DECLARE_ID (index)
-    DECLARE_ID (tickId)
-    DECLARE_ID (gain)
-
-    DECLARE_ID (TRANSPORT)
-    DECLARE_ID (numerator)
-    DECLARE_ID (denumerator)
-    DECLARE_ID (bpm)
-    DECLARE_ID (isPlaying)
-    DECLARE_ID (preCount)
-
-    DECLARE_ID (numOfTicks)
-
-#undef DECLARE_ID
-} // namespace IDs
+#include "StateIDs.h"
 
 constexpr int defaultWidth = 510;
 constexpr int defaultHeight = 300;
@@ -363,7 +330,7 @@ struct Transport : public juce::Value::Listener
 };
 
 // Contains settings of current click/ticks
-class TickSettings : public juce::ValueTree::Listener, public juce::ChangeListener
+class LegacyTickSettings : public juce::ValueTree::Listener, public juce::ChangeListener
 {
 public:
     static const auto kMaxBeatAssignments = 64;
@@ -683,7 +650,7 @@ public:
         return true;
     }
 
-    TickSettings (TicksHolder& holder) : ticksHolder (holder)
+    LegacyTickSettings (TicksHolder& holder) : ticksHolder (holder)
     {
         state = juce::ValueTree (IDs::TICK_SETTINGS);
 
@@ -707,14 +674,14 @@ public:
         ticksHolder.addChangeListener (this);
     }
 
-    TickSettings (const juce::ValueTree& values, TicksHolder& holder)
+    LegacyTickSettings (const juce::ValueTree& values, TicksHolder& holder)
         : state (values), ticksHolder (holder)
     {
         setCachedValues();
         state.addListener (this);
     }
 
-    ~TickSettings() override
+    ~LegacyTickSettings() override
     {
         ticksHolder.removeChangeListener (this);
         state.removeListener (this);
@@ -898,3 +865,5 @@ private:
     }
     TicksHolder& ticksHolder;
 };
+
+using TickSettings = LegacyTickSettings;
