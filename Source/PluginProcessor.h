@@ -13,7 +13,7 @@
 #include <JuceHeader.h>
 
 #include "model/AbletonLink.h"
-#include "model/JuceState.h"
+#include "model/MetronomeSettings.h"
 
 //==============================================================================
 /**

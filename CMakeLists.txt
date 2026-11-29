@@ -174,9 +174,8 @@ target_sources(TICK
     Source/model/AbletonLink.h
     Source/model/StateIDs.h
     Source/model/MetronomeSettings.h
-    Source/model/JuceState.cpp
+    Source/model/MetronomeSettings.cpp
     Source/model/PresetArchive.cpp
-    Source/model/JuceState.h
     Source/model/TapModel.h
     Source/model/TapModel.cpp
     Source/model/TickModel.h

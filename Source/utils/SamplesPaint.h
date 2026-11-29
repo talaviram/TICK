@@ -1,6 +1,6 @@
 #pragma once
 
-#include "model/JuceState.h"
+#include "model/MetronomeSettings.h"
 
 class SamplesPaint
     : public juce::ChangeBroadcaster,

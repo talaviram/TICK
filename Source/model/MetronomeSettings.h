@@ -1,7 +1,7 @@
 /*
   ==============================================================================
 
-    JuceState.h
+    MetronomeSettings.h
     Metronome settings, sample editing, and preset/session persistence
     Created: 21 Sep 2019 2:51:34pm
     Author:  Tal Aviram
