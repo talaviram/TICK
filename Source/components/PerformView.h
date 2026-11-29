@@ -25,7 +25,7 @@ public:
     ~PerformView() override;
     void resized() override;
     void setEditMode (bool);
-    void update (double currentPos);
+    void update (double currentPos, bool isPlaying);
 
     std::function<void()> onCloseEdit;
     std::function<void (int)> onSampleSelected, onEditSample;
@@ -105,7 +105,8 @@ private:
     TapModel tapModel;
 
     std::vector<std::unique_ptr<BeatView>> beats;
-    int beatsInRow = 4;
+    int denominator = 0;
+    bool verticalLayout = false;
     bool isEditMode = false;
     // used for mouse 'stepping'/dragging musical bpm/signature
     DragStep tempoDrag, numDrag, denumDrag;

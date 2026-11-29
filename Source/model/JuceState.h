@@ -362,6 +362,48 @@ public:
     static const auto kMaxBeatAssignments = 64;
     static const auto kMaxTicks = 16;
 
+    struct Transport
+    {
+        float bpm = 120.0f;
+        int numerator = 4;
+        int denominator = 4;
+        int preCount = 0;
+        bool useHost = false;
+        bool isPlaying = false;
+        uint64_t tempoRevision = 0;
+        uint64_t playRevision = 0;
+        uint64_t syncRevision = 0;
+    };
+
+    struct Display
+    {
+        bool showWaveform = false;
+        bool showBeatNumber = false;
+        bool vertical = false;
+        juce::Point<int> windowSize { 510, 300 };
+    };
+
+    Transport getTransport() const
+    {
+        return { static_cast<float> (transport.bpm.get()), transport.numerator.get(), transport.denumerator.get(), transport.preCount.get(), useHostTransport.get(), transport.isPlaying.get() };
+    }
+
+    void setTempo (float bpm) { transport.bpm.setValue (bpm, nullptr); }
+    void setNumerator (int value) { transport.numerator.setValue (juce::jlimit (1, kMaxBeatAssignments, value), nullptr); }
+    void setDenominator (int value) { transport.denumerator.setValue (juce::jlimit (1, 128, value), nullptr); }
+    void setPlaying (bool playing) { transport.isPlaying.setValue (playing, nullptr); }
+    void setPreCount (int bars) { transport.preCount.setValue (bars, nullptr); }
+    void setHostSync (bool sync) { useHostTransport.setValue (sync, nullptr); }
+
+    Display getDisplay() const
+    {
+        return { showWaveform.get(), showBeatNumber.get(), isVertical.get(), juce::VariantConverter<ViewDiemensions>::fromVar (view.windowSize.getValue()) };
+    }
+    void setShowWaveform (bool show) { showWaveform.setValue (show, nullptr); }
+    void setShowBeatNumber (bool show) { showBeatNumber.setValue (show, nullptr); }
+    void setVerticalLayout (bool vertical) { isVertical.setValue (vertical, nullptr); }
+    void setWindowSize (juce::Point<int> size) { view.windowSize.setValue (juce::VariantConverter<ViewDiemensions>::toVar (size)); }
+
 #define INFO_FILE_NAME "Info.xml"
 
     // Tick uses existing standards
@@ -576,7 +618,7 @@ public:
     double samplerate { 0 };
 
     View view;
-    Transport transport;
+    ::Transport transport;
     juce::UndoManager undoManager;
     juce::ValueTree state;
 

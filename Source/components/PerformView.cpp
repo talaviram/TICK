@@ -24,12 +24,12 @@ PerformView::PerformView (TickSettings& stateToLink, TicksHolder& ticksToLink, S
     viewport.setViewedComponent (&beatsView);
     addAndMakeVisible (viewport);
 
-    topBar.tempo.setText (state.transport.bpm.getPropertyAsValue().toString(), dontSendNotification);
-    topBar.tempo.getTextValue().referTo (state.transport.bpm.getPropertyAsValue());
-    topBar.num.getTextValue().referTo (state.transport.numerator.getPropertyAsValue());
-    topBar.num.setText (juce::String (state.transport.numerator.get()), dontSendNotification);
-    topBar.denum.getTextValue().referTo (state.transport.denumerator.getPropertyAsValue());
-    topBar.denum.setText (juce::String (state.transport.denumerator.get()), dontSendNotification);
+    topBar.tempo.onTextChange = [this]
+    { state.setTempo (topBar.tempo.getText().getFloatValue()); };
+    topBar.num.onTextChange = [this]
+    { state.setNumerator (topBar.num.getText().getIntValue()); };
+    topBar.denum.onTextChange = [this]
+    { state.setDenominator (topBar.denum.getText().getIntValue()); };
     addAndMakeVisible (topBar);
 
     editView->onBeatUpdate = [this] (std::vector<int>& selection) {
@@ -45,22 +45,25 @@ PerformView::PerformView (TickSettings& stateToLink, TicksHolder& ticksToLink, S
     beatsView.addMouseListener (this, false);
     topBar.tapMode.addMouseListener (this, true);
     // draggable labels...
-    tempoDrag.onStep = [this] (bool isUp) {
-        const float bpm = state.transport.bpm.get();
+    tempoDrag.onStep = [this] (bool isUp)
+    {
+        const float bpm = state.getTransport().bpm;
         const int step = isUp ? +1 : -1;
-        state.transport.bpm.setValue (bpm + step, nullptr);
+        state.setTempo (bpm + step);
     };
 
-    numDrag.onStep = [this] (bool isUp) {
-        const int num = state.transport.numerator.get();
+    numDrag.onStep = [this] (bool isUp)
+    {
+        const int num = state.getTransport().numerator;
         const int step = isUp ? +1 : -1;
-        state.transport.numerator.setValue (jlimit (1, TickSettings::kMaxBeatAssignments, num + step), nullptr);
+        state.setNumerator (num + step);
     };
 
-    denumDrag.onStep = [this] (bool isUp) {
-        const int denum = state.transport.denumerator.get();
+    denumDrag.onStep = [this] (bool isUp)
+    {
+        const int denum = state.getTransport().denominator;
         const int step = isUp ? +1 : -1;
-        state.transport.denumerator.setValue (jlimit (1, 128, denum + step), nullptr);
+        state.setDenominator (denum + step);
     };
 
     topBar.tempo.addMouseListener (this, true);
@@ -114,13 +117,14 @@ void PerformView::resized()
     }
     viewport.setBounds (area);
 
-    const auto isVertical = state.isVertical.get();
-    beatsInRow = juce::jlimit (1, 8, juce::jmin (state.transport.numerator.get(), state.transport.denumerator.get()));
+    const auto isVertical = state.getDisplay().vertical;
+    const auto time = state.getTransport();
+    const auto beatsInRow = juce::jlimit (1, 8, juce::jmin (time.numerator, time.denominator));
     const int beatSize = static_cast<int> (std::floor (((isVertical ? area.getHeight() : area.getWidth()) - 2 * kMargin)) / beatsInRow) - 2 * kMargin;
     const auto beatHeight = (int) std::min (beatSize, area.getHeight() - 3 * kMargin);
     const auto itemWidth = isVertical ? area.getWidth() - 2 * kMargin - viewport.getScrollBarThickness() : beatSize;
-    const auto numOfBeats = state.transport.numerator.get();
-    beatsView.setBounds (area.withHeight (std::max (area.getHeight(), (isVertical ? state.transport.numerator.get() : (int) std::ceil (numOfBeats / beatsInRow)) * (beatSize + 2 * kMargin) + kMargin)).withWidth (area.getWidth() - viewport.getScrollBarThickness()));
+    const auto numOfBeats = time.numerator;
+    beatsView.setBounds (area.withHeight (std::max (area.getHeight(), (isVertical ? numOfBeats : (numOfBeats + beatsInRow - 1) / beatsInRow) * (beatSize + 2 * kMargin) + kMargin)).withWidth (area.getWidth() - viewport.getScrollBarThickness()));
     juce::FlexBox fb (isVertical ? juce::FlexBox::Direction::column : juce::FlexBox::Direction::row, juce::FlexBox::Wrap::wrap, juce::FlexBox::AlignContent::flexStart, juce::FlexBox::AlignItems::center, juce::FlexBox::JustifyContent::flexStart);
     for (auto& beat : beats)
     {
@@ -135,11 +139,21 @@ void PerformView::resized()
     fb.performLayout (beatsView.getLocalBounds());
 }
 
-void PerformView::update (double currentPos)
+void PerformView::update (double currentPos, bool isPlaying)
 {
-    const auto numOfBeats = state.transport.numerator.get();
-    const auto denumrator = state.transport.denumerator.get();
-    if ((size_t) numOfBeats != beats.size() || beatsInRow != denumrator)
+    const auto time = state.getTransport();
+    const auto numOfBeats = time.numerator;
+    if (! topBar.tempo.isBeingEdited())
+    {
+        const auto precision = juce::roundToInt (time.bpm) == time.bpm ? 0 : 2;
+        topBar.tempo.setText (juce::String (time.bpm, precision), juce::dontSendNotification);
+    }
+    if (! topBar.num.isBeingEdited())
+        topBar.num.setText (juce::String (time.numerator), juce::dontSendNotification);
+    if (! topBar.denum.isBeingEdited())
+        topBar.denum.setText (juce::String (time.denominator), juce::dontSendNotification);
+
+    if (static_cast<size_t> (numOfBeats) != beats.size())
     {
         beats.clear();
         for (auto beat = 0; beat < numOfBeats; beat++)
@@ -149,6 +163,15 @@ void PerformView::update (double currentPos)
             beats.push_back (std::move (beatView));
             beatsView.addAndMakeVisible (beats.back().get());
         }
+        denominator = 0;
+        if (isEditMode)
+            editView->updateSelection ({ 0 });
+    }
+    const auto vertical = state.getDisplay().vertical;
+    if (denominator != time.denominator || verticalLayout != vertical)
+    {
+        verticalLayout = vertical;
+        denominator = time.denominator;
         resized();
     }
     const auto beatPosExclusive = std::max<double> (0, currentPos - 1.0);
@@ -161,15 +184,15 @@ void PerformView::update (double currentPos)
         beat.isCurrent = num == currentBeat;
         beat.relativePos = static_cast<float> (beat.isCurrent ? barPos : 0.0);
         beat.repaint();
-        if (state.transport.isPlaying.get() && ! isEditMode && beat.isCurrent && (viewport.getViewArea().getBottom() < beat.getY() || viewport.getViewArea().getY() > beat.getY()))
+        if (isPlaying && ! isEditMode && beat.isCurrent && (viewport.getViewArea().getBottom() < beat.getY() || viewport.getViewArea().getY() > beat.getY()))
         {
             viewport.setViewPosition (0, beat.getY());
         }
     }
-    const bool isStandalone = ! state.useHostTransport.get();
-    topBar.tempo.setDescription (juce::String (state.transport.bpm.get()) + "BPM");
-    topBar.num.setDescription (juce::String (state.transport.numerator.get()) + " beats numerator");
-    topBar.denum.setDescription (juce::String (state.transport.denumerator.get()) + " beats denumerator");
+    const bool isStandalone = ! time.useHost;
+    topBar.tempo.setDescription (juce::String (time.bpm) + "BPM");
+    topBar.num.setDescription (juce::String (time.numerator) + " beats numerator");
+    topBar.denum.setDescription (juce::String (time.denominator) + " beats denumerator");
     topBar.tempo.setEnabled (isStandalone);
     topBar.num.setEnabled (isStandalone);
     topBar.denum.setEnabled (isStandalone);
@@ -307,7 +330,7 @@ void PerformView::mouseDown (const juce::MouseEvent& e)
         topBar.tapMode.setColour (juce::Label::backgroundColourId, TickLookAndFeel::Colours::wood);
         tapModel.pushTap (e.eventTime);
         if (tapModel.getLastDetectedBPM() > 0)
-            state.transport.bpm.setValue ((float) tapModel.getLastDetectedBPM(), nullptr);
+            state.setTempo (static_cast<float> (tapModel.getLastDetectedBPM()));
         return;
     }
 

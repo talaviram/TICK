@@ -91,10 +91,9 @@ TickAudioProcessorEditor::TickAudioProcessorEditor (TickAudioProcessor& p)
         slider->slider.setScrollWheelEnabled (false);
         PopupMenu settings;
         settings.addSectionHeader ("Sync");
-        auto& transport = tickProcessor.getState().useHostTransport;
-        settings.addItem ("Internal", true, ! transport.get(), [&transport] {
-            transport.setValue (false, nullptr);
-        });
+        const auto transport = tickProcessor.getState().getTransport();
+        settings.addItem ("Internal", true, ! transport.useHost, [this]
+                          { tickProcessor.getState().setHostSync (false); });
         const bool canExternal =
 #if JUCE_DEBUG
             true
@@ -102,40 +101,37 @@ TickAudioProcessorEditor::TickAudioProcessorEditor (TickAudioProcessor& p)
             processor.wrapperType != AudioProcessor::wrapperType_Standalone
 #endif
             ;
-        settings.addItem ("External (Host)", canExternal, transport.get(), [&transport] {
-            transport.setValue (true, nullptr);
-        });
+        settings.addItem ("External (Host)", canExternal, transport.useHost, [this]
+                          { tickProcessor.getState().setHostSync (true); });
 #if JUCE_IOS
         settings.addItem ("Ableton Link..", true, tickProcessor.m_link.isLinkConnected(), [this]
                           { tickProcessor.m_link.showSettings (settingsButton, nullptr); });
 #endif
         settings.addSeparator();
         PopupMenu preCountMenu;
-        auto& preCount = tickProcessor.getState().transport.preCount;
-        preCountMenu.addItem ("Off", true, preCount.get() == 0, [&preCount]
-                              { preCount.setValue (0, nullptr); });
-        preCountMenu.addItem ("1BAR", true, preCount.get() == 1, [&preCount]
-                              { preCount.setValue (1, nullptr); });
-        preCountMenu.addItem ("2BAR", true, preCount.get() == 2, [&preCount]
-                              { preCount.setValue (2, nullptr); });
-        preCountMenu.addItem ("3BAR", true, preCount.get() == 3, [&preCount]
-                              { preCount.setValue (3, nullptr); });
-        settings.addSubMenu ("Pre-Count", preCountMenu, ! tickProcessor.getState().useHostTransport.get());
+        for (auto bars = 0; bars <= 3; ++bars)
+        {
+            const auto label = bars == 0 ? String ("Off") : String (bars) + "BAR";
+            preCountMenu.addItem (label, true, transport.preCount == bars, [this, bars]
+                                  { tickProcessor.getState().setPreCount (bars); });
+        }
+        settings.addSubMenu ("Pre-Count", preCountMenu, ! transport.useHost);
 
         PopupMenu viewSubMenu;
-        auto& showWaveform = tickProcessor.getState().showWaveform;
-        viewSubMenu.addItem ("Always Show Waveform", true, showWaveform.get(), [&showWaveform]
-                             { showWaveform.setValue (! showWaveform.get(), nullptr); });
-        auto& showBeatNumber = tickProcessor.getState().showBeatNumber;
-        viewSubMenu.addItem ("Show Beat Number", true, showBeatNumber.get(), [&showBeatNumber]
-                             { showBeatNumber.setValue (! showBeatNumber.get(), nullptr); });
-        auto& isVertical = tickProcessor.getState().isVertical;
-        jassert (performView);
-        auto& performViewRef = *performView;
-        viewSubMenu.addItem ("Vertical Layout", true, isVertical.get(), [&isVertical, &performViewRef]
+        const auto display = tickProcessor.getState().getDisplay();
+        viewSubMenu.addItem ("Always Show Waveform", true, display.showWaveform, [this]
                              {
-            isVertical.setValue (! isVertical.get(), nullptr);
-            performViewRef.resized(); });
+            auto& model = tickProcessor.getState();
+            model.setShowWaveform (! model.getDisplay().showWaveform); });
+        viewSubMenu.addItem ("Show Beat Number", true, display.showBeatNumber, [this]
+                             {
+            auto& model = tickProcessor.getState();
+            model.setShowBeatNumber (! model.getDisplay().showBeatNumber); });
+        viewSubMenu.addItem ("Vertical Layout", true, display.vertical, [this]
+                             {
+            auto& model = tickProcessor.getState();
+            model.setVerticalLayout (! model.getDisplay().vertical);
+            performView->resized(); });
         settings.addSubMenu ("View", viewSubMenu);
         settings.addSeparator();
         settings.addSectionHeader ("Low-Pass Filter");
@@ -197,8 +193,10 @@ TickAudioProcessorEditor::TickAudioProcessorEditor (TickAudioProcessor& p)
     settingsButton.toFront (false);
     editModeButton.toFront (false);
 
-    bottomBar.transportButton.getToggleStateValue().referTo (state.transport.isPlaying.getPropertyAsValue());
-    // bottomBar add on resize
+    bottomBar.transportButton.onClick = [this]
+    {
+        tickProcessor.getState().setPlaying (bottomBar.transportButton.getToggleState());
+    };
 
     performView.reset (new PerformView (tickProcessor.getState(), tickProcessor.getTicks(), *samplesPaint));
     performView->onCloseEdit = [this]
@@ -256,7 +254,7 @@ TickAudioProcessorEditor::TickAudioProcessorEditor (TickAudioProcessor& p)
     setResizable (true, true);
     //    375 x 667 iPhone 6
 #if JUCE_WINDOWS || JUCE_MAC || JUCE_LINUX
-    const auto size = VariantConverter<ViewDiemensions>::fromVar (state.view.windowSize.getValue());
+    const auto size = state.getDisplay().windowSize;
     setSize (size.x, size.y);
     setResizeLimits (280, 260, 2048, 4096);
 #else
@@ -312,8 +310,8 @@ void TickAudioProcessorEditor::resized()
     topBar.removeChildComponent (&bottomBar);
     removeChildComponent (&bottomBar);
 
-#if ! JUCE_IOS || ! JUCE_ANDROID
-    tickProcessor.getState().view.windowSize.setValue (String (getWidth()) + "," + String (getHeight()));
+#if JUCE_WINDOWS || JUCE_MAC || JUCE_LINUX
+    tickProcessor.getState().setWindowSize ({ getWidth(), getHeight() });
 #endif
     auto safeArea = Desktop::getInstance().getDisplays().getPrimaryDisplay()->safeAreaInsets;
     constexpr auto notchSafeSides = 32; // we are always being safe...
@@ -364,24 +362,24 @@ void TickAudioProcessorEditor::resized()
 
 bool TickAudioProcessorEditor::keyPressed (const juce::KeyPress& key)
 {
-    if (tickProcessor.wrapperType == AudioProcessor::wrapperType_Standalone && ! tickProcessor.getState().useHostTransport.get())
+    auto& model = tickProcessor.getState();
+    const auto transport = model.getTransport();
+    if (tickProcessor.wrapperType == AudioProcessor::wrapperType_Standalone && ! transport.useHost)
     {
         if (key.getKeyCode() == juce::KeyPress::spaceKey)
         {
-            auto& transport = bottomBar.transportButton;
-            transport.setToggleState (! transport.getToggleState(), dontSendNotification);
+            model.setPlaying (! transport.isPlaying);
+            bottomBar.transportButton.setToggleState (! transport.isPlaying, dontSendNotification);
             return true;
         }
         if (key.getKeyCode() == juce::KeyPress::upKey)
         {
-            auto& bpmVal = tickProcessor.getState().transport.bpm;
-            bpmVal.setValue (bpmVal.get() + 1, nullptr);
+            model.setTempo (transport.bpm + 1);
             return true;
         }
         if (key.getKeyCode() == juce::KeyPress::downKey)
         {
-            auto& bpmVal = tickProcessor.getState().transport.bpm;
-            bpmVal.setValue (bpmVal.get() - 1, nullptr);
+            model.setTempo (transport.bpm - 1);
             return true;
         }
     }
@@ -458,9 +456,11 @@ void TickAudioProcessorEditor::showPresets (bool showing)
 
 void TickAudioProcessorEditor::timerCallback()
 {
-    const bool useHostTransport = tickProcessor.getState().useHostTransport.get();
-    const int preCount = tickProcessor.getState().transport.preCount.get();
-    performView->update (tickProcessor.getCurrentBeatPos());
+    const auto transport = tickProcessor.getState().getTransport();
+    const auto useHostTransport = transport.useHost;
+    const auto preCount = transport.preCount;
+    performView->update (tickProcessor.getCurrentBeatPos(), transport.isPlaying);
+    bottomBar.transportButton.setToggleState (transport.isPlaying, dontSendNotification);
     bottomBar.transportButton.setVisible (! useHostTransport);
     bottomBar.preCountIndicator.setVisible (! useHostTransport && preCount > 0);
     bottomBar.preCountIndicator.setButtonText (String (preCount) + "BAR");
