@@ -12,6 +12,7 @@
 #include "PluginEditor.h"
 
 #include "utils/UtilityFunctions.h"
+#include <mutex>
 
 AudioProcessor::BusesProperties TickAudioProcessor::getDefaultLayout()
 {
@@ -266,7 +267,8 @@ void TickAudioProcessor::processBlock (AudioSampleBuffer& buffer, MidiBuffer&)
 
     if (playheadPosition_.getIsPlaying())
     {
-        if (! ticks.getLock().try_lock())
+        const std::unique_lock<spin_lock> sampleLock (ticks.getLock(), std::try_to_lock);
+        if (! sampleLock.owns_lock())
             return;
 
         const auto ppqPosition = playheadPosition_.getPpqPosition().orFallback(0);
@@ -336,7 +338,6 @@ void TickAudioProcessor::processBlock (AudioSampleBuffer& buffer, MidiBuffer&)
             tickState.addTickSample (buffer, currentSampleToTick, tickLengthInSamples);
         }
         tickState.fillTickSample (buffer);
-        ticks.getLock().unlock();
     }
     buffer.applyGain (Decibels::decibelsToGain (masterGain->load()));
 }
