@@ -21,8 +21,7 @@ struct TickUtils
 
     static void setDrawableFromSVG (DrawableButton*, Drawable* baseImage);
 
-    // Windows and Android makes it hard embedding folders into build.
-    // the zip file that's encoded by Projucer provides a simple way keeping all factory audio samples.
+    // Factory samples are embedded as a ZIP archive by CMake.
     static std::unique_ptr<ZipFile> getFactorySamples()
     {
         return std::make_unique<ZipFile> (new MemoryInputStream (BinaryData::factory_samples_zip, BinaryData::factory_samples_zipSize, false), true);

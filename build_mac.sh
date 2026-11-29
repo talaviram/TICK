@@ -8,7 +8,6 @@ cmake --build ./build --target TICK_VST TICK_AAX --config RelWithDebInfo
 
 echo Copying built binaries...
 mkdir -p result/mac
-# Projucer locations
 # TODO: add non-GPL which should be built with different flags
 cp -R -L ./build/TICK_artefacts/RelWithDebInfo/AAX/TICK.aaxplugin ./result/mac
 cp -R -L ./build/TICK_artefacts/RelWithDebInfo/Standalone/TICK.app ./result/mac
