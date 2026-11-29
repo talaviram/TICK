@@ -64,7 +64,7 @@ TickAudioProcessor::TickAudioProcessor()
     setStateInformation (BinaryData::factory_default_preset, BinaryData::factory_default_presetSize);
 
     settings.useHostTransport.setValue (wrapperType != WrapperType::wrapperType_Standalone, nullptr);
-    playheadPosition_ = juce::AudioPlayHead::PositionInfo();
+    playheadPosition = juce::AudioPlayHead::PositionInfo();
     settings.isDirty = false;
 }
 
@@ -194,7 +194,7 @@ void TickAudioProcessor::handlePreCount (const double inputPPQ)
     if (preCount <= 0 || getState().useHostTransport.get())
         return;
     // auto stop
-    const auto ts = playheadPosition_.getTimeSignature().orFallback (AudioPlayHead::TimeSignature ({ 4 / 4 }));
+    const auto ts = playheadPosition.getTimeSignature().orFallback (AudioPlayHead::TimeSignature ({ 4 / 4 }));
     const auto ttq = (4.0 / ts.denominator); // tick to quarter
     const auto expectedBar = std::floor (inputPPQ / ttq / ts.numerator);
     if ((int)expectedBar == preCount)
@@ -214,68 +214,70 @@ void TickAudioProcessor::processBlock (AudioSampleBuffer& buffer, MidiBuffer&)
     {
 #if JUCE_IOS
         AbletonLink::Requests requests;
-        if (playheadPosition_.getIsPlaying() != settings.transport.isPlaying.get())
+        if (playheadPosition.getIsPlaying() != settings.transport.isPlaying.get())
             requests.isPlaying = settings.transport.isPlaying.get();
 
-        if (playheadPosition_.getBpm().hasValue() && *playheadPosition_.getBpm() != settings.transport.bpm.get())
+        if (playheadPosition.getBpm().hasValue() && *playheadPosition.getBpm() != settings.transport.bpm.get())
             requests.bpm = settings.transport.bpm.get();
 #endif
 
-        playheadPosition_.setIsPlaying (settings.transport.isPlaying.get());
-        playheadPosition_.setTimeSignature(AudioPlayHead::TimeSignature ({(int)settings.transport.numerator.get(), (int)settings.transport.denumerator.get()}));
-        playheadPosition_.setBpm (settings.transport.bpm.get());
-        if (playheadPosition_.getIsPlaying() && ! tickState.isClear)
+        playheadPosition.setIsPlaying (settings.transport.isPlaying.get());
+        playheadPosition.setTimeSignature (AudioPlayHead::TimeSignature ({ (int) settings.transport.numerator.get(), (int) settings.transport.denumerator.get() }));
+        playheadPosition.setBpm (settings.transport.bpm.get());
+        if (playheadPosition.getIsPlaying() && ! tickState.isClear)
         {
             const double bufInSecs = buffer.getNumSamples() / getSampleRate();
-            const double iqps = playheadPosition_.getBpm().orFallback(120.0f) / 60.0; // quarter-per-second
-            playheadPosition_.setPpqPosition (playheadPosition_.getPpqPosition().orFallback(0) + (iqps * bufInSecs));
-            playheadPosition_.setTimeInSamples(playheadPosition_.getTimeInSamples().orFallback(0) + buffer.getNumSamples());
-            playheadPosition_.setTimeInSeconds (playheadPosition_.getTimeInSeconds().orFallback(0) + bufInSecs);
+            const double iqps = playheadPosition.getBpm().orFallback (120.0f) / 60.0; // quarter-per-second
+            playheadPosition.setPpqPosition (playheadPosition.getPpqPosition().orFallback (0) + (iqps * bufInSecs));
+            playheadPosition.setTimeInSamples (playheadPosition.getTimeInSamples().orFallback (0) + buffer.getNumSamples());
+            playheadPosition.setTimeInSeconds (playheadPosition.getTimeInSeconds().orFallback (0) + bufInSecs);
         }
         else
         {
-            playheadPosition_.setPpqPosition({});
-            playheadPosition_.setPpqPositionOfLastBarStart({});
-            playheadPosition_.setTimeInSamples({});
-            playheadPosition_.setTimeInSeconds({});
+            playheadPosition.setPpqPosition ({});
+            playheadPosition.setPpqPositionOfLastBarStart ({});
+            playheadPosition.setTimeInSamples ({});
+            playheadPosition.setTimeInSeconds ({});
             tickState.clear();
         }
 
 #if JUCE_IOS
         if (m_link.isLinkConnected())
         {
-            m_link.linkPosition (playheadPosition_, requests);
-            settings.transport.isPlaying.setValue (playheadPosition_.getIsPlaying(), nullptr);
+            m_link.linkPosition (playheadPosition, requests);
+            settings.transport.isPlaying.setValue (playheadPosition.getIsPlaying(), nullptr);
         }
 #endif
     }
     else if (getPlayHead())
     {
-        playheadPosition_ = getPlayHead()->getPosition().orFallback(AudioPlayHead::PositionInfo());
+        playheadPosition = getPlayHead()->getPosition().orFallback (AudioPlayHead::PositionInfo());
     }
 
     // setValue only triggers if value is different
-    if (playheadPosition_.getBpm().hasValue())
-        settings.transport.bpm.setValue ((float) *playheadPosition_.getBpm(), nullptr);
-    if (playheadPosition_.getTimeSignature().hasValue())
+    if (playheadPosition.getBpm().hasValue())
+        settings.transport.bpm.setValue ((float) *playheadPosition.getBpm(), nullptr);
+    if (playheadPosition.getTimeSignature().hasValue())
     {
-        const auto ts = *playheadPosition_.getTimeSignature();
+        const auto ts = *playheadPosition.getTimeSignature();
         settings.transport.numerator.setValue (ts.numerator, nullptr);
         settings.transport.denumerator.setValue (ts.denominator, nullptr);
     }
 
-
-    if (playheadPosition_.getIsPlaying())
+    if (playheadPosition.getIsPlaying())
     {
         const std::unique_lock<spin_lock> sampleLock (ticks.getLock(), std::try_to_lock);
         if (! sampleLock.owns_lock())
+        {
+            publishPlaybackStatus();
             return;
+        }
 
-        const auto ppqPosition = playheadPosition_.getPpqPosition().orFallback(0);
-        const auto lastBarStart = playheadPosition_.getPpqPositionOfLastBarStart().orFallback(0);
-        const auto bpm = playheadPosition_.getBpm().orFallback(120.0f);
-        const auto ts = playheadPosition_.getTimeSignature().orFallback(AudioPlayHead::TimeSignature ({4, 4}));
-        
+        const auto ppqPosition = playheadPosition.getPpqPosition().orFallback (0);
+        const auto lastBarStart = playheadPosition.getPpqPositionOfLastBarStart().orFallback (0);
+        const auto bpm = playheadPosition.getBpm().orFallback (120.0f);
+        const auto ts = playheadPosition.getTimeSignature().orFallback (AudioPlayHead::TimeSignature ({ 4, 4 }));
+
         // calculate where tick starts in samples...
         jassert ((int)lastBarStart == 0 || ppqPosition >= lastBarStart);
         const auto pos = ppqPosition - lastBarStart;
@@ -287,7 +289,7 @@ void TickAudioProcessor::processBlock (AudioSampleBuffer& buffer, MidiBuffer&)
 
         const auto ppqFromBufStart = fmod (pos, tickAt);
         const double ppqOffset = tickAt - ppqFromBufStart;
-        const auto bufStartInSecs = playheadPosition_.getTimeInSeconds().orFallback(0);
+        const auto bufStartInSecs = playheadPosition.getTimeInSeconds().orFallback (0);
         const auto bufEndInSecs = bufStartInSecs + (buffer.getNumSamples() / getSampleRate());
         ppqEndVal = pos + ((bufEndInSecs - bufStartInSecs) * bps);
         const auto bufLengthInPPQ = bps * (buffer.getNumSamples() / getSampleRate());
@@ -310,6 +312,7 @@ void TickAudioProcessor::processBlock (AudioSampleBuffer& buffer, MidiBuffer&)
         if (ticks.getNumOfTicks() == 0)
         {
             tickState.clear();
+            publishPlaybackStatus();
             return;
         }
 
@@ -340,6 +343,7 @@ void TickAudioProcessor::processBlock (AudioSampleBuffer& buffer, MidiBuffer&)
         tickState.fillTickSample (buffer);
     }
     buffer.applyGain (Decibels::decibelsToGain (masterGain->load()));
+    publishPlaybackStatus();
 }
 
 //==============================================================================
@@ -374,13 +378,26 @@ void TickAudioProcessor::setStateInformation (const void* data, int sizeInBytes)
     gain->setValueNotifyingHost (gain->convertTo0to1 (settings.masterGain.get()));
 }
 
-double TickAudioProcessor::getCurrentBeatPos()
+void TickAudioProcessor::publishPlaybackStatus()
 {
-    const auto ppq = playheadPosition_.getPpqPosition().orFallback(0);
-    const auto ts = playheadPosition_.getTimeSignature().orFallback(AudioPlayHead::TimeSignature ({4/4}));
-    const auto ttq = (4.0 / ts.denominator); // tick to quarter
-    auto subDiv = fmod (ppq, ttq) / ttq;
-    return tickState.beat + subDiv;
+    PlaybackStatus status { playheadPosition, static_cast<double> (tickState.beat) };
+    const auto ppq = playheadPosition.getPpqPosition().orFallback (0.0);
+    const auto meter = playheadPosition.getTimeSignature().orFallback (AudioPlayHead::TimeSignature { 4, 4 });
+    if (meter.denominator > 0 && std::isfinite (ppq))
+    {
+        const auto quartersPerBeat = 4.0 / meter.denominator;
+        status.beatPosition += std::fmod (ppq, quartersPerBeat) / quartersPerBeat;
+    }
+
+    const SpinLock::ScopedTryLockType guard (playbackStatusLock);
+    if (guard.isLocked())
+        latestPlayback = status;
+}
+
+TickAudioProcessor::PlaybackStatus TickAudioProcessor::getPlaybackStatus() const
+{
+    const SpinLock::ScopedLockType guard (playbackStatusLock);
+    return latestPlayback;
 }
 
 void TickAudioProcessor::TickState::addTickSample (AudioBuffer<float>& bufferToFill, int startPos, int length)

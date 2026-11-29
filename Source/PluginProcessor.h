@@ -63,11 +63,13 @@ public:
 
     bool isHostSyncSupported();
 
-    juce::AudioPlayHead::PositionInfo playheadPosition_;
+    struct PlaybackStatus
+    {
+        juce::AudioPlayHead::PositionInfo position;
+        double beatPosition = 0.0;
+    };
 
-    double getCurrentBeatPos();
-    int getBeat() { return tickState.beat; }
-
+    PlaybackStatus getPlaybackStatus() const;
     TicksHolder& getTicks() { return ticks; }
     TickSettings& getState() { return settings; }
 
@@ -79,6 +81,11 @@ public:
     AbletonLink m_link;
 #endif
 private:
+    void publishPlaybackStatus();
+    juce::AudioPlayHead::PositionInfo playheadPosition;
+    mutable juce::SpinLock playbackStatusLock;
+    PlaybackStatus latestPlayback;
+
     void handlePreCount (double inputPPQ);
     double ppqEndVal;
 

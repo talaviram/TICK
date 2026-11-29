@@ -458,12 +458,13 @@ void TickAudioProcessorEditor::timerCallback()
 {
     const auto& model = tickProcessor.getState();
     const auto transport = model.getTransport();
+    const auto playback = tickProcessor.getPlaybackStatus();
     const auto presetName = model.getPresetName();
     topBar.centerLabel.setText (presetName, dontSendNotification);
     presetsView->updatePresetName (presetName);
     const auto useHostTransport = transport.useHost;
     const auto preCount = transport.preCount;
-    performView->update (tickProcessor.getCurrentBeatPos(), transport.isPlaying);
+    performView->update (playback.beatPosition, playback.position.getIsPlaying());
     bottomBar.transportButton.setToggleState (transport.isPlaying, dontSendNotification);
     bottomBar.transportButton.setVisible (! useHostTransport);
     bottomBar.preCountIndicator.setVisible (! useHostTransport && preCount > 0);
@@ -477,7 +478,7 @@ void TickAudioProcessorEditor::timerCallback()
     performView->setTapVisibility (! useHostTransport);
     if (useHostTransport)
     {
-        bottomBar.transportPosition.setText (TickUtils::generateTimecodeDisplay (tickProcessor.playheadPosition_), dontSendNotification);
+        bottomBar.transportPosition.setText (TickUtils::generateTimecodeDisplay (playback.position), dontSendNotification);
     }
     else if (isVisible() && isShowing())
     {
